@@ -1,0 +1,3428 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>2D 物理サンドボックス</title>
+<style>
+  :root{
+    --bg:#0d1017;
+    --panel:rgba(22,26,36,.86);
+    --line:rgba(255,255,255,.10);
+    --txt:#e7ecf5;
+    --dim:#9aa5b8;
+    --accent:#4cc9f0;
+    --accent2:#7b8cff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg)}
+  body{
+    font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Kaku Gothic ProN","Yu Gothic UI",Meiryo,sans-serif;
+    color:var(--txt);
+    -webkit-user-select:none;user-select:none;
+  }
+  #cv{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+
+  /* ---------- パネル ---------- */
+  #panel{
+    position:fixed;top:12px;left:12px;width:252px;max-height:calc(100% - 24px);
+    overflow-y:auto;overscroll-behavior:contain;
+    background:var(--panel);backdrop-filter:blur(14px);
+    border:1px solid var(--line);border-radius:14px;
+    box-shadow:0 18px 44px rgba(0,0,0,.5);
+    padding:12px;z-index:10;
+  }
+  #panel.hidden{display:none}
+  #panel::-webkit-scrollbar{width:8px}
+  #panel::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:4px}
+
+  h1{margin:0 0 10px;font-size:14px;letter-spacing:.04em;display:flex;align-items:center;gap:7px}
+  h1 .dot{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent)}
+  h1 #bHide{margin-left:auto;padding:2px 8px;font-size:11px;line-height:1.2;color:var(--dim)}
+  .grp{margin-bottom:12px}
+  .grp>label{display:block;font-size:11px;color:var(--dim);margin-bottom:5px;letter-spacing:.06em}
+  .row{display:flex;gap:5px;flex-wrap:wrap}
+
+  button{
+    font:inherit;font-size:12px;color:var(--txt);
+    background:rgba(255,255,255,.06);border:1px solid var(--line);
+    border-radius:8px;padding:7px 9px;cursor:pointer;
+    transition:background .12s,border-color .12s,transform .06s;
+  }
+  button:hover{background:rgba(255,255,255,.12)}
+  button:active{transform:translateY(1px)}
+  button.on{background:linear-gradient(180deg,rgba(76,201,240,.30),rgba(123,140,255,.22));border-color:rgba(76,201,240,.65)}
+  .row button{flex:1 1 auto;min-width:52px}
+  .row.q button{flex:1 1 46%}
+
+  input[type=range]{
+    width:100%;margin:2px 0 0;accent-color:var(--accent);
+    background:transparent;cursor:pointer;
+  }
+  .val{color:var(--txt);font-variant-numeric:tabular-nums}
+
+  .help{font-size:11px;color:var(--dim);line-height:1.7;border-top:1px solid var(--line);padding-top:9px;margin-top:2px}
+  .help b{color:#cfd8e8;font-weight:600}
+  kbd{background:rgba(255,255,255,.09);border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:10px;font-family:inherit}
+
+  #toggle{
+    position:fixed;top:12px;left:12px;z-index:11;display:none;
+    background:var(--panel);backdrop-filter:blur(14px);border:1px solid var(--line);
+    border-radius:10px;padding:9px 11px;
+  }
+  #toggle.show{display:block}
+
+  #hud{
+    position:fixed;right:12px;bottom:12px;z-index:10;
+    background:var(--panel);backdrop-filter:blur(10px);
+    border:1px solid var(--line);border-radius:10px;
+    padding:7px 11px;font-size:11px;color:var(--dim);
+    font-variant-numeric:tabular-nums;letter-spacing:.03em;
+  }
+  #hud b{color:var(--txt);font-weight:600}
+  #paused{
+    position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:10;
+    background:rgba(245,166,35,.16);border:1px solid rgba(245,166,35,.5);color:#f5c56a;
+    padding:5px 14px;border-radius:20px;font-size:11px;letter-spacing:.1em;display:none;
+  }
+  #paused.show{display:block}
+
+  /* ---------- お知らせ表示 ---------- */
+  #toast{
+    position:fixed;left:50%;bottom:52px;transform:translateX(-50%) translateY(8px);
+    z-index:13;padding:7px 16px;border-radius:20px;font-size:12px;
+    background:rgba(22,26,36,.94);border:1px solid var(--line);color:var(--txt);
+    box-shadow:0 10px 26px rgba(0,0,0,.5);
+    opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;
+  }
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  /* ---------- ポーズ選択メニュー ---------- */
+  #poseMenu{
+    position:fixed;z-index:12;display:none;width:188px;
+    background:var(--panel);backdrop-filter:blur(14px);
+    border:1px solid var(--line);border-radius:12px;
+    box-shadow:0 14px 34px rgba(0,0,0,.55);padding:9px;
+  }
+  #poseMenu.show{display:block}
+  #poseMenu .pm-title{font-size:10px;color:var(--dim);letter-spacing:.1em;margin:0 0 6px 2px}
+  #poseMenu .pm-list{display:flex;flex-wrap:wrap;gap:5px}
+  #poseMenu button{flex:1 1 46%;min-width:0;padding:6px 4px;font-size:11px}
+  #poseMenu button.pm-wide{flex:1 1 100%;margin-top:2px}
+</style>
+</head>
+<body>
+
+<canvas id="cv"></canvas>
+
+<button id="toggle">☰</button>
+<div id="paused">一時停止中</div>
+
+<div id="toast"></div>
+
+<div id="poseMenu">
+  <div class="pm-title" id="poseTitle">オブジェクト</div>
+  <div class="pm-list" id="poseList"></div>
+</div>
+
+<div id="panel">
+  <h1><span class="dot"></span>2D 物理サンドボックス
+    <button id="bHide" title="パネルを隠す">✕</button></h1>
+
+  <div class="grp">
+    <label>ツール</label>
+    <div class="row" id="tools">
+      <button data-tool="place" class="on">配置</button>
+      <button data-tool="grab">つかむ</button>
+      <button data-tool="wall">壁</button>
+      <button data-tool="erase">消す</button>
+      <button data-tool="fire">🔥 火をつける</button>
+      <button data-tool="blue">🔵 青い炎</button>
+      <button data-tool="glue">🍯 くっつける</button>
+    </div>
+  </div>
+
+  <div class="grp" id="eraseGrp" style="display:none">
+    <label>消す範囲　<span class="val" id="eraseVal">18</span> px</label>
+    <input id="eraseR" type="range" min="6" max="220" step="1" value="18">
+    <div class="row" style="margin-top:5px">
+      <button data-erase="18">小</button>
+      <button data-erase="55">中</button>
+      <button data-erase="120">大</button>
+    </div>
+  </div>
+
+  <div class="grp" id="glueGrp" style="display:none">
+    <label>くっつける範囲　<span class="val" id="glueVal">30</span> px</label>
+    <input id="glueR" type="range" min="8" max="200" step="1" value="30">
+    <label style="margin-top:9px">糊の種類</label>
+    <div class="row" id="glueKind">
+      <button data-kind="normal" class="on">ふつう</button>
+      <button data-kind="super">✨ スーパー糊</button>
+    </div>
+    <label style="margin-top:9px">くっつき方</label>
+    <div class="row" id="glueJoint">
+      <button data-gj="weld" class="on">🔩 溶接</button>
+      <button data-gj="hinge">🔗 ちょうつがい</button>
+    </div>
+  </div>
+
+  <div class="grp" id="shapeGrp">
+    <label>かたち</label>
+    <div class="row" id="shapes">
+      <button data-shape="box" class="on">■ 箱</button>
+      <button data-shape="ball">● 玉</button>
+      <button data-shape="plank">▬ 板</button>
+      <button data-shape="tri">▲ 三角</button>
+      <button data-shape="hex">⬢ 六角</button>
+      <button data-shape="crate">🪵 木の箱</button>
+      <button data-shape="sand">⏳ 砂</button>
+      <button data-shape="super">🔴 スーパーボール</button>
+    </div>
+    <label style="margin-top:8px">人・乗り物・道具</label>
+    <div class="row q" id="shapes2">
+      <button data-shape="person">人</button>
+      <button data-shape="scooter">スクーター</button>
+      <button data-shape="car">車</button>
+      <button data-shape="chain">鎖</button>
+      <button data-shape="stick">木の棒</button>
+      <button data-shape="iron">鉄の棒</button>
+      <button data-shape="table">テーブル</button>
+      <button data-shape="chair">椅子</button>
+      <button data-shape="wall">脆い壁</button>
+      <button data-shape="hardwall">硬い壁</button>
+      <button data-shape="ultrawall">とても硬い壁</button>
+      <button data-shape="bomb">💣 爆弾</button>
+      <button data-shape="sword">🗡 剣</button>
+      <button data-shape="gun">🔫 銃</button>
+      <button data-shape="glue">🍯 糊</button>
+    </div>
+    <label style="margin-top:8px">置くときの向き</label>
+    <div class="row" id="flips">
+      <button data-flip="x">◀▶ 左右反転</button>
+      <button data-flip="y">▲▼ 上下反転</button>
+    </div>
+  </div>
+
+  <div class="grp">
+    <label>おまかせ配置</label>
+    <div class="row q" id="presets">
+      <button data-preset="tower">タワー</button>
+      <button data-preset="pyramid">ピラミッド</button>
+      <button data-preset="domino">ドミノ</button>
+      <button data-preset="rain">玉の雨</button>
+      <button data-preset="crowd">人だかり</button>
+      <button data-preset="traffic">車の行列</button>
+    </div>
+  </div>
+
+  <div class="grp">
+    <label>保存</label>
+    <div class="row">
+      <button id="bSave">💾 保存</button>
+      <button id="bLoad">📂 読み込み</button>
+    </div>
+    <div class="row" style="margin-top:5px">
+      <button id="bExport">⬇ 書き出し</button>
+      <button id="bImport">⬆ 取り込み</button>
+    </div>
+    <input id="fileIn" type="file" accept="application/json" style="display:none">
+  </div>
+
+  <div class="grp" id="partsGrp" style="display:none">
+    <label>保存した部品（選んで配置）</label>
+    <div class="row q" id="parts"></div>
+    <div class="row" style="margin-top:5px">
+      <button id="bPartsClear">🗑 部品を全消去</button>
+    </div>
+  </div>
+
+  <div class="grp">
+    <label>操作</label>
+    <div class="row">
+      <button id="bPause">⏸ 停止</button>
+      <button id="bStep">⏭ コマ送り</button>
+    </div>
+    <div class="row" style="margin-top:5px">
+      <button id="bClear">🧹 全消去</button>
+      <button id="bReset">↺ リセット</button>
+    </div>
+    <div class="row" style="margin-top:5px">
+      <button id="bSound" class="on">🔊 音あり</button>
+    </div>
+  </div>
+
+  <div class="help">
+    <b>音</b>：地面に当たる・物どうしがぶつかる・剣で切る・銃を撃つ・火がつく、
+    のときに鳴る。ぶつかる音は勢いが強いほど大きい（砂粒は鳴らさない）。
+    パネルの「🔊 音あり」で切り替え<br>
+    <b>カメラ</b>：「つかむ」で<u>何も無い所</u>をドラッグ（中ボタンならどのツールでも）<br>
+    <b>ホイール</b>：カーソル位置を中心に拡大・縮小<br>
+    <b>左ドラッグ</b>：選択中のツール<br>
+    <b>右クリック</b>：その場のモノを消す<br>
+    <b>つかむ</b>：ドラッグして投げられる（人の手足も引っぱれる）。
+    <u>一時停止中でもつかんで動かせる</u>ので、人形のポーズをその場で整えられる
+    （停止前の勢いは残ったまま）<br>
+    <b>ダブルタップ</b>：「つかむ」で物を2回叩くとメニュー。<b>左右反転・上下反転</b>・
+    <b>固定</b>（動かなくする）・<b>向きだけ固定</b>（回らなくする）・<b>バラバラ</b>（分解）・
+    <b>部品として保存</b>ができ、人ならさらに<b>ポーズ</b>を選べる<br>
+    <b>反転</b>：人・車などの組み立て物もまるごと鏡写しになる。パネルの
+    「置くときの向き」を押しておくと、これから置く物が反転した状態で出てくる<br>
+    <b>消す範囲</b>：「消す」を選ぶとパネルに大きさのスライダーが出る。
+    円の中に入った物をまとめて消す<br>
+    <b>保存</b>：世界まるごとをブラウザに保存、または JSON ファイルへ書き出し。
+    部品はパネルから選んで何度でも置ける<br>
+    <b>挟まると壊れる</b>：人・乗り物・家具などのつなぎ目に<u>バラの物</u>が食い込むと、
+    約3秒でそこが外れる。乗せてあるだけ・軽く触れているだけでは外れず、抜けば元に戻る
+    （スーパー糊と砂粒は対象外）<br>
+    <b>爆弾</b>：置くと導火線が燃え、3.5秒で爆発。強くぶつけても爆発する<br>
+    <b>剣</b>：勢いよく振ると当たった物を真っ二つに切る。人に持たせられる<br>
+    <b>銃</b>：「つかむ」で銃をつかんだまま <kbd>S</kbd> キーで発射（向きを変えながら
+    狙える）。人が握っている銃や置いてある銃は、ダブルタップのメニューの「撃つ」から。
+    持たせた人を<u>前ならえ</u>にすると前を狙える<br>
+    <b>くっつける</b>（ツール）：なぞった<u>丸に入った物どうし</u>をその場で接着する
+    （糊の塊は出ない）。人・車・テーブルのような組み立て物も、少し離れていても
+    丸に収まれば繋がる。<u>同じ物の部品どうしも繋げられる</u>ので、人形の関節を
+    固めたり、脚と脚を筋交いで結んだりもできる。丸の大きさはパネルで調節でき、
+    継ぎ目には黄色い点が付く。床や壁は<u>線を狙ったときだけ</u>貼り付く。
+    剥がれ方は糊と同じ<br>
+    <b>✨ スーパー糊</b>：「くっつける」を選ぶとパネルで種類を切り替えられる。
+    <u>絶対に剥がれない</u>接着で、どんな衝撃でも爆風でも剣でも外れない。
+    継ぎ目は水色に光り、外せるのはメニューの「接着を剥がす」だけ。
+    <b>くっつき方</b>も選べて、<b>溶接</b>＝向きも固定、
+    <b>ちょうつがい</b>＝その点を支点に回る（振り子や関節が作れる）<br>
+    <b>糊</b>（置く物）：触れた物に自動でくっつく。2つの物にまたがらせると橋渡しして
+    ひとまとまりになる。強くぶつけたり爆風を受けると剥がれる<br>
+    <b>火をつける</b>：ツールを選んで物をクリック（なぞってもよい）。燃えるのは
+    <u>木の箱・テーブル・椅子・木の棒・剣・糊・脆い壁・人</u>で、触れている物や
+    つながっている物へ燃え広がり、燃え尽きると消える。鉄の棒・硬い壁・車・
+    ふつうの箱や玉は燃えない。<b>爆弾は引火して爆発する</b><br>
+    <b>青い炎</b>：<u>何でも燃やせる</u>ツール。鉄の棒・硬い壁・車・玉・箱など
+    ふつうは燃えない物にも火がつき、青い炎のまま触れた物へ次々と燃え移る。
+    「壁」ツールで作った壁も燃やせる（世界の外枠だけは燃えない）<br>
+    <b>スーパーボール</b>：よく跳ねるゴム玉。床でも壁でも物の上でも跳ね返り、
+    落とした高さの 8 割くらいまで戻ってくる。ふつうの玉より小さくて重い<br>
+    <b>砂</b>：クリックで数粒、ドラッグすると流れるように撒ける。積もる・崩れる・
+    容器に溜まる。粒は 800 個まで（超えると古い粒から消える。作った物より
+    先に砂が消えるので巻き添えにならない）。物は全部で 1200 個まで置ける<br>
+    <b>壁</b>：ドラッグした範囲が動かない床/壁に<br>
+    <b>木の棒・鉄の棒</b>：人の手に近づくと自動で握る。つかんで引くと人ごと動く。
+    腕がちぎれた手や首の取れた体は持てず、持っていた物も落とす（糊などで
+    頭までつなぎ直せばまた握れる）<br>
+    <b>破壊</b>：勢いよくぶつけると関節がちぎれて分断される<br>
+    <b>脆い壁・硬い壁</b>：どちらもレンガを積んだ壁で、クリックした位置の地面から建つ。
+    脆い壁は軽くぶつけただけで砕け、硬い壁は玉や人がぶつかった程度ではびくともせず、
+    車の突進・鉄の棒の一撃・爆発でようやく崩れる。<b>とても硬い壁</b>は硬い壁の 10 倍の硬さで、
+    車の突進や爆発でもまず崩れない。これだけは地面からではなくクリックした位置に建つ<br>
+    <b><kbd>←</kbd><kbd>→</kbd></b>：スクーター・車を走らせる（全車一斉）<br>
+    <kbd>Space</kbd> 一時停止 / <kbd>C</kbd> 全消去 / <kbd>S</kbd> つかんでいる銃を撃つ
+    　（他の操作はすべてパネルのボタンから）
+  </div>
+</div>
+
+<div id="hud"><b id="hCount">0</b> 個 &nbsp;·&nbsp; <b id="hZoom">100</b>% &nbsp;·&nbsp; <b id="hFps">60</b> fps</div>
+
+<script>
+"use strict";
+/* =========================================================================
+   2D 物理サンドボックス
+   - 剛体物理（凸多角形＋円）を自作。SATで衝突判定 → 接触点を生成 →
+     逐次インパルス法（反発・摩擦・貫通補正）で解く。
+   ========================================================================= */
+
+/* ---------------------------- ベクトル ---------------------------------- */
+const V = {
+  add : (a,b)=>({x:a.x+b.x, y:a.y+b.y}),
+  sub : (a,b)=>({x:a.x-b.x, y:a.y-b.y}),
+  mul : (a,s)=>({x:a.x*s,  y:a.y*s}),
+  neg : a=>({x:-a.x, y:-a.y}),
+  dot : (a,b)=>a.x*b.x + a.y*b.y,
+  crs : (a,b)=>a.x*b.y - a.y*b.x,
+  len : a=>Math.hypot(a.x,a.y),
+  norm: a=>{ const l=Math.hypot(a.x,a.y)||1; return {x:a.x/l, y:a.y/l}; },
+};
+const clamp = (v,a,b)=> v<a?a : v>b?b : v;
+const wrapAngle = a=> Math.atan2(Math.sin(a), Math.cos(a));   // ±π に収める
+
+/* ------------------------- 多角形の質量特性 ------------------------------ */
+// 反時計回り（符号付き面積が正）に揃える
+function ensureCCW(verts){
+  let a=0;
+  for(let i=0;i<verts.length;i++){
+    const p=verts[i], q=verts[(i+1)%verts.length];
+    a += p.x*q.y - q.x*p.y;
+  }
+  if(a<0) verts.reverse();
+  return verts;
+}
+// 各辺の外向き法線（この巻き方だと (ey,-ex) が外向き）
+function polyNormals(verts){
+  const out=[];
+  for(let i=0;i<verts.length;i++){
+    const p=verts[i], q=verts[(i+1)%verts.length];
+    out.push(V.norm({x:q.y-p.y, y:-(q.x-p.x)}));
+  }
+  return out;
+}
+// 面積・重心・慣性モーメントを求め、重心を原点へ寄せる
+function polyMass(verts, density){
+  let area=0, cx=0, cy=0, J=0;
+  const n=verts.length;
+  for(let i=0;i<n;i++){
+    const p=verts[i], q=verts[(i+1)%n];
+    const cr = p.x*q.y - q.x*p.y;
+    area += cr;
+    cx += (p.x+q.x)*cr;
+    cy += (p.y+q.y)*cr;
+    J  += cr*(p.x*p.x + p.x*q.x + q.x*q.x + p.y*p.y + p.y*q.y + q.y*q.y);
+  }
+  area *= 0.5;
+  cx /= 6*area; cy /= 6*area;
+  J = Math.abs(J)/12;                        // 原点まわりの断面二次極モーメント
+  const A = Math.abs(area);
+  const mass = density*A;
+  for(const v of verts){ v.x-=cx; v.y-=cy; } // 重心を原点へ
+  const inertia = Math.max(density*(J - A*(cx*cx+cy*cy)), 1e-6);
+  return {mass, inertia};
+}
+
+/* ------------------------------ 剛体 ------------------------------------ */
+let nextId = 1;
+class Body{
+  constructor(o){
+    this.id      = nextId++;
+    this.kind    = o.kind;                 // 'circle' | 'poly'
+    this.pos     = {x:o.x, y:o.y};
+    this.vel     = {x:o.vx||0, y:o.vy||0};
+    this.angle   = o.angle||0;
+    this.angVel  = o.angVel||0;
+    this.isStatic= !!o.isStatic;
+    this.rest    = o.rest ?? 0.2;
+    this.fric    = o.fric ?? 0.45;
+    this.group   = o.group || 0;   // 同じ group 同士は衝突しない（連結部品用）
+    this.dead    = false;
+    this.color   = o.color || '#7b8cff';
+    this.radius  = o.radius || 0;
+    this.verts   = o.verts ? ensureCCW(o.verts) : null;
+    this.normals = null;
+    this.born    = performance.now();
+    // 鏡写しにした回数の符号。局所座標で決め打ちしている部分（剣の刃・銃口・
+    // 握れる範囲・柄の絵）を読み替えるのに使う
+    this.flip    = o.flip ? {x:o.flip.x, y:o.flip.y} : {x:1, y:1};
+
+    const density = o.density ?? 0.0022;
+    this.density = density;                // 切ったかけらに引き継ぐ
+    if(this.kind==='circle'){
+      const m = density*Math.PI*this.radius*this.radius;
+      this.mass = m;
+      this.inertia = 0.5*m*this.radius*this.radius;
+      this.bound = this.radius;
+    }else{
+      const mp = polyMass(this.verts, density);
+      this.mass = mp.mass;
+      this.inertia = mp.inertia;
+      this.normals = polyNormals(this.verts);
+      this.bound = Math.max(...this.verts.map(v=>Math.hypot(v.x,v.y)));
+    }
+    this.dynMass = this.mass; this.dynInertia = this.inertia;  // 固定を解除するとき戻す値
+    if(this.isStatic){ this.mass=0; this.inertia=0; }
+    this.invMass    = this.mass    ? 1/this.mass    : 0;
+    this.invInertia = this.inertia ? 1/this.inertia : 0;
+    this.cos=1; this.sin=0; this.syncRot();
+  }
+  // 動かなくする／戻す。質量を 0 にすると何にも押されなくなる
+  setStatic(on){
+    this.isStatic   = on;
+    this.mass       = on ? 0 : this.dynMass;
+    this.inertia    = on ? 0 : this.dynInertia;
+    this.invMass    = this.mass    ? 1/this.mass    : 0;
+    this.invInertia = (this.inertia && !this.angLock) ? 1/this.inertia : 0;
+    this.vel.x = 0; this.vel.y = 0; this.angVel = 0;
+  }
+  // 向きだけ固定：移動はするが回らなくなる（慣性モーメントを無限大にする）
+  setAngLock(on){
+    this.angLock    = on;
+    this.invInertia = (this.inertia && !on) ? 1/this.inertia : 0;
+    this.angVel     = 0;
+  }
+  syncRot(){ this.cos=Math.cos(this.angle); this.sin=Math.sin(this.angle); }
+  toWorld(v){ return {x:this.pos.x + v.x*this.cos - v.y*this.sin,
+                      y:this.pos.y + v.x*this.sin + v.y*this.cos}; }
+  toLocal(p){ const dx=p.x-this.pos.x, dy=p.y-this.pos.y;
+              return {x: dx*this.cos + dy*this.sin, y:-dx*this.sin + dy*this.cos}; }
+  dirWorld(v){ return {x:v.x*this.cos - v.y*this.sin, y:v.x*this.sin + v.y*this.cos}; }
+  dirLocal(v){ return {x:v.x*this.cos + v.y*this.sin, y:-v.x*this.sin + v.y*this.cos}; }
+  velAt(p){
+    const rx=p.x-this.pos.x, ry=p.y-this.pos.y;
+    return {x:this.vel.x - this.angVel*ry, y:this.vel.y + this.angVel*rx};
+  }
+  applyImpulse(J,p){
+    if(this.isStatic) return;
+    const rx=p.x-this.pos.x, ry=p.y-this.pos.y;
+    this.vel.x += J.x*this.invMass;
+    this.vel.y += J.y*this.invMass;
+    this.angVel += (rx*J.y - ry*J.x)*this.invInertia;
+  }
+  worldVerts(){ return this.verts.map(v=>this.toWorld(v)); }
+  contains(p){
+    if(this.kind==='circle') return Math.hypot(p.x-this.pos.x, p.y-this.pos.y) <= this.radius;
+    const lp = this.toLocal(p);
+    for(let i=0;i<this.verts.length;i++){
+      const n=this.normals[i], v=this.verts[i];
+      if((lp.x-v.x)*n.x + (lp.y-v.y)*n.y > 0) return false;
+    }
+    return true;
+  }
+}
+
+/* --------------------------- 衝突判定 ---------------------------------- */
+// 返す normal は必ず a → b 方向。points は [{x,y,pen}]
+function circleCircle(a,b){
+  const d = V.sub(b.pos,a.pos), dist = V.len(d), r = a.radius+b.radius;
+  if(dist >= r) return null;
+  const n   = dist>1e-9 ? V.mul(d,1/dist) : {x:0,y:-1};
+  const pen = r - dist;
+  const p   = V.add(a.pos, V.mul(n, a.radius - pen*0.5));
+  return {normal:n, points:[{x:p.x, y:p.y, pen}]};
+}
+
+function circlePoly(c,p){
+  const lc = p.toLocal(c.pos);
+  let best=-Infinity, idx=0;
+  for(let i=0;i<p.verts.length;i++){
+    const s = V.dot(p.normals[i], V.sub(lc, p.verts[i]));
+    if(s > c.radius) return null;              // 分離
+    if(s > best){ best=s; idx=i; }
+  }
+  const n1 = p.verts.length;
+  const v1 = p.verts[idx], v2 = p.verts[(idx+1)%n1];
+
+  // 中心が内部 → 最近接面で押し出す
+  if(best < 1e-9){
+    const nWorld = p.dirWorld(p.normals[idx]);      // poly → circle 向き
+    const pt = V.add(c.pos, V.mul(nWorld, -best));
+    return {normal:V.neg(nWorld), points:[{x:pt.x,y:pt.y, pen:c.radius-best}]};
+  }
+
+  const e   = V.sub(v2,v1);
+  const d1  = V.dot(V.sub(lc,v1), e);
+  const d2  = V.dot(V.sub(lc,v2), V.neg(e));
+  let localN, closest;
+  if(d1 <= 0){                                      // 頂点 v1 側
+    if(V.len(V.sub(lc,v1)) > c.radius) return null;
+    localN = V.norm(V.sub(lc,v1)); closest = v1;
+  }else if(d2 <= 0){                                // 頂点 v2 側
+    if(V.len(V.sub(lc,v2)) > c.radius) return null;
+    localN = V.norm(V.sub(lc,v2)); closest = v2;
+  }else{                                            // 面の内側
+    localN  = p.normals[idx];
+    closest = V.sub(lc, V.mul(localN, best));
+  }
+  const nWorld = p.dirWorld(localN);                 // poly → circle
+  const pt     = p.toWorld(closest);
+  const pen    = c.radius - V.len(V.sub(lc,closest));
+  return {normal:V.neg(nWorld), points:[{x:pt.x, y:pt.y, pen:Math.max(pen,0)}]};
+}
+
+// A の各面法線について B との分離量を調べ、最大（=最も浅い）を返す
+function leastPenAxis(A,B){
+  let best=-Infinity, idx=0;
+  for(let i=0;i<A.verts.length;i++){
+    const nb = B.dirLocal(A.dirWorld(A.normals[i]));  // B ローカル系での法線
+    let minD=Infinity, sup=null;
+    for(const v of B.verts){                          // -nb 方向のサポート点
+      const d = V.dot(v, nb);
+      if(d < minD){ minD=d; sup=v; }
+    }
+    const vb = B.toLocal(A.toWorld(A.verts[i]));
+    const s  = V.dot(nb, V.sub(sup, vb));
+    if(s > best){ best=s; idx=i; }
+  }
+  return {sep:best, idx};
+}
+// 参照面に最も向かい合う面（incident face）を世界座標で返す
+function incidentFace(ref, inc, refIdx){
+  const rn = inc.dirLocal(ref.dirWorld(ref.normals[refIdx]));
+  let minDot=Infinity, idx=0;
+  for(let i=0;i<inc.normals.length;i++){
+    const d = V.dot(inc.normals[i], rn);
+    if(d < minDot){ minDot=d; idx=i; }
+  }
+  return [inc.toWorld(inc.verts[idx]), inc.toWorld(inc.verts[(idx+1)%inc.verts.length])];
+}
+// 面分を平面 (n·x = c) の負側へクリップ
+function clipFace(n,c,face){
+  const out=[face[0],face[1]]; let sp=0;
+  const d1 = V.dot(n,face[0]) - c;
+  const d2 = V.dot(n,face[1]) - c;
+  if(d1 <= 0) out[sp++]=face[0];
+  if(d2 <= 0) out[sp++]=face[1];
+  if(d1*d2 < 0 && sp < 2){
+    const t = d1/(d1-d2);
+    out[sp++] = V.add(face[0], V.mul(V.sub(face[1],face[0]), t));
+  }
+  face[0]=out[0]; face[1]=out[1];
+  return sp;
+}
+
+function polyPoly(A,B){
+  const a = leastPenAxis(A,B); if(a.sep >= 0) return null;
+  const b = leastPenAxis(B,A); if(b.sep >= 0) return null;
+
+  let ref,inc,refIdx,flip;
+  if(a.sep >= b.sep*0.95 + a.sep*0.01){ ref=A; inc=B; refIdx=a.idx; flip=false; }
+  else                                { ref=B; inc=A; refIdx=b.idx; flip=true;  }
+
+  const nv = ref.verts.length;
+  const v1 = ref.toWorld(ref.verts[refIdx]);
+  const v2 = ref.toWorld(ref.verts[(refIdx+1)%nv]);
+  const side = V.norm(V.sub(v2,v1));                 // 参照面に沿う向き
+  const refN = {x:side.y, y:-side.x};                // 参照面の外向き法線
+  const refC = V.dot(refN, v1);
+
+  const face = incidentFace(ref, inc, refIdx);
+  if(clipFace(V.neg(side), -V.dot(side,v1), face) < 2) return null;
+  if(clipFace(side,        V.dot(side,v2),  face) < 2) return null;
+
+  const points=[];
+  for(const p of face){
+    const sep = V.dot(refN,p) - refC;
+    if(sep <= 0) points.push({x:p.x, y:p.y, pen:-sep});
+  }
+  if(!points.length) return null;
+  return {normal: flip ? V.neg(refN) : refN, points};
+}
+
+function collide(a,b){
+  if(a.kind==='circle'){
+    return b.kind==='circle' ? circleCircle(a,b) : circlePoly(a,b);
+  }
+  if(b.kind==='circle'){
+    const m = circlePoly(b,a);                       // b→a を反転
+    return m ? {normal:V.neg(m.normal), points:m.points} : null;
+  }
+  return polyPoly(a,b);
+}
+
+/* ------------------------ 接触の解決（ソルバ） -------------------------- */
+const SLOP = 0.4, BETA = 0.22, REST_THRESHOLD = 45;
+const BOUNCY_E = 0.5;      // これより跳ねる接触は「よく跳ねる」扱い（勢いが増えないようにする）
+
+class Manifold{
+  constructor(a,b,info){
+    this.a=a; this.b=b;
+    this.n = info.normal;
+    this.t = {x:-info.normal.y, y:info.normal.x};
+    // ふつうは「跳ねない方」に合わせる（床は 0.05 なのでほとんど跳ねない）。
+    // スーパーボールが絡むときだけ「よく跳ねる方」に合わせて、何に当たっても跳ねる
+    this.e = (a.bouncy || b.bouncy) ? Math.max(a.rest, b.rest)
+                                    : Math.min(a.rest, b.rest);
+    this.f = Math.sqrt(a.fric*b.fric);
+    this.pts = info.points.map(p=>({x:p.x, y:p.y, pen:p.pen, nI:0, tI:0, vn0:0}));
+  }
+  /* prestep / solve は 1 ステップに何万回も通るので、途中で {x,y} を作らず
+     数値だけで計算する（作ると砂のように接触が多い場面で一気に重くなる）。
+     静止した物は invMass も invInertia も 0 なので、足しても何も起きない
+     ＝ applyImpulse の「静止なら何もしない」と同じ結果になる               */
+  prestep(dt){
+    const a = this.a, b = this.b, nx = this.n.x, ny = this.n.y;
+    const tx = this.t.x, ty = this.t.y;
+    const im = a.invMass + b.invMass, aii = a.invInertia, bii = b.invInertia;
+    this.rel0 = 0;      // ぶつかった瞬間の相対速度（爆弾の起爆や剣の判定に使う）
+    for(const c of this.pts){
+      const rax = c.x-a.pos.x, ray = c.y-a.pos.y;
+      const rbx = c.x-b.pos.x, rby = c.y-b.pos.y;
+      const rvx = (b.vel.x - b.angVel*rby) - (a.vel.x - a.angVel*ray);
+      const rvy = (b.vel.y + b.angVel*rbx) - (a.vel.y + a.angVel*rax);
+      c.vn0 = rvx*nx + rvy*ny;
+      const sp = Math.hypot(rvx, rvy);
+      if(sp > this.rel0) this.rel0 = sp;
+      c.bias = (BETA/dt) * Math.max(0, c.pen - SLOP);
+      const rnA = rax*ny - ray*nx, rnB = rbx*ny - rby*nx;
+      const rtA = rax*ty - ray*tx, rtB = rbx*ty - rby*tx;
+      c.kn = im + aii*rnA*rnA + bii*rnB*rnB;
+      c.kt = im + aii*rtA*rtA + bii*rtB*rtB;
+    }
+  }
+  solve(){
+    const a = this.a, b = this.b, nx = this.n.x, ny = this.n.y;
+    const tx = this.t.x, ty = this.t.y;
+    const aim = a.invMass, bim = b.invMass, aii = a.invInertia, bii = b.invInertia;
+    for(const c of this.pts){
+      const rax = c.x-a.pos.x, ray = c.y-a.pos.y;
+      const rbx = c.x-b.pos.x, rby = c.y-b.pos.y;
+
+      // --- 法線方向 ---
+      let rvx = (b.vel.x - b.angVel*rby) - (a.vel.x - a.angVel*ray);
+      let rvy = (b.vel.y + b.angVel*rbx) - (a.vel.y + a.angVel*rax);
+      const vn = rvx*nx + rvy*ny;
+      const target = c.vn0 < -REST_THRESHOLD ? -this.e*c.vn0 : 0;
+      // よく跳ねる物がぶつかった瞬間は、めり込み補正を足さずに反発だけで返す。
+      // 足すと跳ねるたびに勢いが増えて、落とした高さより高く跳ね上がってしまう
+      let dP = (target > 0 && this.e > BOUNCY_E ? (target - vn)
+                                                : (target - vn + c.bias))/c.kn;
+      const newN = Math.max(c.nI + dP, 0);
+      dP = newN - c.nI; c.nI = newN;
+      let jx = nx*dP, jy = ny*dP;
+      a.vel.x -= jx*aim; a.vel.y -= jy*aim; a.angVel -= (rax*jy - ray*jx)*aii;
+      b.vel.x += jx*bim; b.vel.y += jy*bim; b.angVel += (rbx*jy - rby*jx)*bii;
+
+      // --- 接線方向（クーロン摩擦） ---
+      rvx = (b.vel.x - b.angVel*rby) - (a.vel.x - a.angVel*ray);
+      rvy = (b.vel.y + b.angVel*rbx) - (a.vel.y + a.angVel*rax);
+      dP = -(rvx*tx + rvy*ty)/c.kt;
+      const max = c.nI*this.f;
+      const newT = clamp(c.tI + dP, -max, max);
+      dP = newT - c.tI; c.tI = newT;
+      jx = tx*dP; jy = ty*dP;
+      a.vel.x -= jx*aim; a.vel.y -= jy*aim; a.angVel -= (rax*jy - ray*jx)*aii;
+      b.vel.x += jx*bim; b.vel.y += jy*bim; b.angVel += (rbx*jy - rby*jx)*bii;
+    }
+  }
+}
+
+/* --------------------- ジョイント（回転関節）----------------------------
+   2体を1点で繋ぐ拘束。角度バネ（angK）を強くすれば溶接、弱くすれば
+   ぶらぶらした関節になる。人形や乗り物の組み立てに使う。
+   ----------------------------------------------------------------------- */
+const JOINT_BIAS = 0.2;
+
+class Joint{
+  constructor(a, b, anchor, o={}){
+    this.a=a; this.b=b;
+    // 取り付け位置は各ボディのローカル座標で保持（個別指定も可）
+    this.localA = o.localA || a.toLocal(anchor);
+    this.localB = o.localB || b.toLocal(anchor);
+    this.refAngle = b.angle - a.angle;
+    this.angK = o.angK || 0;          // 角度を保とうとする強さ（0で自由回転）
+    this.angS = o.angS ?? 0.2;        // 1反復あたりの適用率
+    this.breakForce = o.breakForce ?? Infinity;   // これを超える力がかかると壊れる
+    this.onBreak = o.onBreak || null;
+    this.tag = o.tag || '';
+    this.armAt = world.time + JOINT_GRACE;        // これ以降だけ壊れる
+    this.accX = 0; this.accY = 0;     // 1ステップで加えた力積の合計
+  }
+  prestep(dt){
+    const {a,b} = this;
+    this.accX = 0; this.accY = 0;
+    this.pA = a.toWorld(this.localA);
+    this.pB = b.toWorld(this.localB);
+    const rA = V.sub(this.pA, a.pos), rB = V.sub(this.pB, b.pos);
+    const im = a.invMass + b.invMass, iia = a.invInertia, iib = b.invInertia;
+    const k11 = im + iia*rA.y*rA.y + iib*rB.y*rB.y;
+    const k12 =    - iia*rA.x*rA.y - iib*rB.x*rB.y;
+    const k22 = im + iia*rA.x*rA.x + iib*rB.x*rB.x;
+    const det = k11*k22 - k12*k12;
+    this.M = Math.abs(det) > 1e-12
+      ? {m11:k22/det, m12:-k12/det, m22:k11/det} : null;
+    // 開いてしまった隙間を閉じる向きの目標速度
+    this.bias = V.mul(V.sub(this.pB, this.pA), -JOINT_BIAS/dt);
+  }
+  solve(){
+    const {a,b} = this;
+    if(this.M){
+      const dv = V.sub(b.velAt(this.pB), a.velAt(this.pA));
+      const rx = this.bias.x - dv.x, ry = this.bias.y - dv.y;
+      const J = {x: this.M.m11*rx + this.M.m12*ry,
+                 y: this.M.m12*rx + this.M.m22*ry};
+      a.applyImpulse(V.neg(J), this.pA);
+      b.applyImpulse(J, this.pB);
+      this.accX += J.x; this.accY += J.y;
+    }
+    // --- 角度バネ（姿勢の保持）---
+    if(this.angK){
+      const ii = a.invInertia + b.invInertia;
+      if(ii <= 0) return;
+      let rel = (b.angle - a.angle) - this.refAngle;
+      rel = Math.atan2(Math.sin(rel), Math.cos(rel));      // ±π に収める
+      const targetW = -rel*this.angK;
+      const imp = ((targetW - (b.angVel - a.angVel))/ii)*this.angS;
+      a.angVel -= imp*a.invInertia;
+      b.angVel += imp*b.invInertia;
+    }
+  }
+}
+
+/* 壊れる強さ（力＝力積÷dt）。実測に基づく値：
+   立っている 5千 / 着地 6万 / マウスで引っぱる 3.7万 / 玉1400px/s 6.6万 /
+   玉2600px/s 17万 → 「勢いよくぶつけた時だけ」ちぎれる高さに置く       */
+const BREAK = {arm:44000, leg:120000, weld:60000, wheel:100000, chain:30000, grip:60000,
+               furni:80000, brittle:24000, hard:150000, ultra:1500000, glue:60000};
+const JOINT_GRACE = 0.35;   // 作った直後に着地の衝撃で壊れないための猶予（秒）
+
+/* ------------------------------ ワールド ------------------------------- */
+const world = {
+  bodies: [],
+  joints: [],
+  vehicles: [],     // {chassis, wheels[], maxOmega, torque}
+  people: [],       // バランス制御する人形
+  sticks: [],       // 手にくっつく木の棒
+  glues:  [],       // 触れた物にくっつく糊
+  sand:   [],       // 砂粒（古いものから捨てる）
+  fires:  [],       // 燃えているボディ
+  bombs:  [],       // 時間か衝撃で爆発する爆弾
+  swords: [],       // 当たった物を切る剣
+  bullets:[],       // 飛んでいる弾 {x,y,px,py,vx,vy,t,owner}
+  flashes:[],       // 爆風・発砲の表示 {x,y,r,t}
+  manifolds: [],
+  gravity: 900,
+  iterations: 12,
+  maxBodies: 1200,  // 砂を撒いても作った物が消えないよう、砂の上限ぶん余裕を持たせる
+  drive: 0,         // -1 / 0 / +1（← →キー）
+  groupSeq: 1,
+  time: 0,          // 経過時間（秒）
+};
+
+function addBody(b){
+  world.bodies.push(b);
+  if(!b.isStatic){
+    // 上限を超えたら古い動的ボディから捨てる（作った物より先に砂粒を捨てる）
+    let dyn = 0;
+    for(const x of world.bodies) if(!x.isStatic) dyn++;
+    while(dyn > world.maxBodies){
+      const old = world.bodies.find(x=>!x.isStatic && x.sand)
+               || world.bodies.find(x=>!x.isStatic);
+      removeBody(old); dyn--;
+    }
+  }
+  return b;
+}
+
+// ボディを消すときは、それに繋がるジョイントや乗り物も一緒に片付ける
+function removeBody(b){
+  b.dead = true;
+  const i = world.bodies.indexOf(b);
+  if(i >= 0) world.bodies.splice(i,1);
+  world.joints   = world.joints.filter(j=>!j.a.dead && !j.b.dead);
+  world.vehicles = world.vehicles.filter(v=>!v.chassis.dead && v.wheels.every(w=>!w.dead));
+  world.people   = world.people.filter(p=>!p.hip.dead && !p.torso.dead);
+  world.sticks   = world.sticks.filter(s=>!s.dead);
+  world.glues    = world.glues.filter(x=>!x.dead);
+  world.sand     = world.sand.filter(x=>!x.dead);
+  world.fires    = world.fires.filter(x=>!x.dead);
+  world.bombs    = world.bombs.filter(x=>!x.dead);
+  world.swords   = world.swords.filter(x=>!x.dead);
+  if(grab.body === b) grab.body = null;
+}
+
+/* ------------------------ 人のバランス制御 ------------------------------
+   受動的な関節だけだと必ず倒れるので、立っている間だけ「上体を起こす」
+   「重心を足の上に戻す」補正を入れる。補正量には上限があるので、強く
+   ぶつかられれば倒れ、大きく傾いたら諦めてそのまま転がる。
+   ----------------------------------------------------------------------- */
+function applyBalance(dt){
+  // マウスで引っぱっている人には制御をかけない（抵抗して関節に無理な力がかかる）。
+  // 握られた棒は持ち主と同じ group になっているので、これだけで棒経由も判定できる
+  const skipGroup = grab.body ? grab.body.group : 0;
+  for(const p of world.people){
+    const hip = p.hip, torso = p.torso;
+    if(hip.dead || torso.dead) continue;
+    if(hip.isStatic || torso.isStatic) continue;   // 固定された人は制御しない
+    if(p.broken) continue;                     // 分断された体は立てない
+    if(skipGroup && p.group === skipGroup) continue;
+    // ポーズごとの制御モード：full=直立 / upright=上体だけ起こす / off=制御なし
+    const mode = p.balance || 'full';
+    if(mode === 'off') continue;
+    const tilt = wrapAngle(torso.angle);
+    const at = Math.abs(tilt);
+    if(world.time < (p.riseUntil||0)) p.standing = true;   // ポーズ変更直後は必ず起きる
+    else if(at > 1.45) p.standing = false;     // 83度以上 → 転倒
+    else if(at < 1.15) p.standing = true;      // 起き上がれる範囲なら立ち直す
+    if(!p.standing) continue;
+
+    // (1) 上体を起こす（回転速度を目標値へ、1ステップの補正量は上限つき）
+    //     座りポーズでは脚に手を出さない（関節の目標角と綱引きになるため）
+    const targetW = -tilt*7;
+    for(const b of (mode==='upright' ? [hip, torso] : p.core)){
+      if(b.dead) continue;
+      b.angVel += clamp((targetW - b.angVel)*0.5, -1.2, 1.2);
+    }
+    if(mode === 'upright') continue;           // ふんばりは立ちポーズだけ
+    // (2) 重心を足の上へ戻す（水平方向のふんばり）
+    let m=0, cx=0, vx=0;
+    for(const b of p.parts){
+      if(b.dead) continue;
+      m += b.mass; cx += b.pos.x*b.mass; vx += b.vel.x*b.mass;
+    }
+    let fx=0, fn=0;
+    for(const f of p.feet){ if(!f.dead){ fx += f.pos.x; fn++; } }
+    if(m <= 0 || !fn) continue;
+    cx/=m; vx/=m; fx/=fn;
+    const dv = clamp(-((cx-fx)*2.2 + vx*0.9), -26, 26);
+    for(const b of p.core) if(!b.dead) b.vel.x += dv;
+  }
+}
+
+/* --------------------- 木の棒（手に近づくとくっつく）-------------------- */
+const HAND_R = 22;         // この距離まで近づくと握る
+
+// 手のひらの位置と、棒の上でいちばん近い点を一致させて握る（隙間なくひっつく）
+function holdStick(s, hand, handLocal, gripLocal){
+  const g = s.stick.grip || {angK:26, angS:0.4};   // 物によって握りの固さを変えられる
+  const j = new Joint(hand, s, null, {
+    localA: handLocal, localB: gripLocal,
+    angK:g.angK, angS:g.angS, breakForce:BREAK.grip, tag:'grip',
+    onBreak: ()=>{ s.stick.joint=null; s.group=0; s.stick.cool=0.7; },
+  });
+  world.joints.push(j);
+  s.stick.joint = j;
+  s.group = hand.group;    // 持っている人とは衝突しない
+  // 見た目の隙間が出ないよう、握った瞬間に棒を手の位置へ寄せる
+  const d = V.sub(hand.toWorld(handLocal), s.toWorld(gripLocal));
+  s.pos.x += d.x; s.pos.y += d.y;
+}
+function releaseStick(s){
+  const j = s.stick.joint;
+  if(j){ const i = world.joints.indexOf(j); if(i>=0) world.joints.splice(i,1); }
+  s.stick.joint = null;
+  s.group = 0;
+  s.stick.cool = 0.7;      // すぐ握り直さないための待ち時間
+}
+/* --------------- 手が頭までつながっているか ------------------------------
+   関節をたどって頭に届く手だけが物を持てる。腕がちぎれた・首が取れた手は
+   持てなくなり、持っていた物はその場で落とす。糊などで繋ぎ直せばまた持てる。
+   ------------------------------------------------------------------------ */
+function jointGraph(){
+  const g = new Map();
+  const link = (a,b)=>{ const s=g.get(a); s ? s.push(b) : g.set(a,[b]); };
+  for(const j of world.joints){ link(j.a, j.b); link(j.b, j.a); }
+  return g;
+}
+function linkedToHead(hand, g){
+  const seen = new Set([hand]), q = [hand];
+  while(q.length){
+    const b = q.pop();
+    if(b.isHead && !b.dead) return true;
+    for(const o of (g.get(b) || [])){
+      if(o.dead || seen.has(o)) continue;
+      seen.add(o); q.push(o);
+    }
+  }
+  return false;
+}
+
+function updateSticks(dt){
+  // 頭とのつながりは 1 ステップに 1 回だけ調べて使い回す
+  let graph = null;
+  const memo = new Map();
+  const canHold = hand=>{
+    let r = memo.get(hand);
+    if(r === undefined){
+      if(!graph) graph = jointGraph();
+      r = linkedToHead(hand, graph);
+      memo.set(hand, r);
+    }
+    return r;
+  };
+
+  for(let i=world.sticks.length-1; i>=0; i--){
+    const s = world.sticks[i];
+    if(s.dead){ world.sticks.splice(i,1); continue; }
+    const st = s.stick;
+    if(st.cool > 0) st.cool -= dt;
+
+    if(st.joint){                                    // 持っている間
+      const j = st.joint;
+      // マウスでつかんでも離さない（人ごと引っぱれる）。無茶に引くとちぎれる
+      const gap = V.len(V.sub(j.a.toWorld(j.localA), j.b.toWorld(j.localB)));
+      // 腕がちぎれた／首が取れたら、その手は持っていられない
+      if(!world.joints.includes(j) || j.a.dead || gap > 70 || !canHold(j.a)) releaseStick(s);
+      continue;
+    }
+    if(st.cool>0) continue;
+
+    const gcx = st.cx*s.flip.x;                      // 反転した棒では握る場所も鏡写し
+    for(const p of world.people){                    // 手を探す
+      for(const h of p.hands){
+        if(h.body.dead) continue;
+        if(!canHold(h.body)) continue;               // 頭とつながっていない手では持てない
+        const hp = h.body.toWorld(h.local);
+        const lp = s.toLocal(hp);
+        const dx = Math.max(Math.abs(lp.x-gcx)-st.hw, 0);
+        const dy = Math.max(Math.abs(lp.y)-st.hh, 0);
+        if(dx*dx + dy*dy < HAND_R*HAND_R){
+          // 握る場所。fix の物（剣など）は必ず決まった位置、それ以外は
+          // 握れる範囲の中で手にいちばん近い点
+          const grip = st.fix ? {x:gcx, y:0}
+                              : {x:clamp(lp.x, gcx-st.hw, gcx+st.hw), y:clamp(lp.y,-st.hh,st.hh)};
+          holdStick(s, h.body, h.local, grip);
+          break;
+        }
+      }
+      if(st.joint) break;
+    }
+  }
+}
+
+/* ------------------------------- 糊 --------------------------------------
+   触れた物に自動でくっつく塊。接触した点で関節を作って固定するので、
+   2 つの物に触れさせれば糊を橋にしてつながる。強くぶつけると剥がれ、
+   剥がれた直後はしばらく くっつかない（すぐ貼り直さないため）。
+   -------------------------------------------------------------------------- */
+const GLUE = {
+  r    : 11,       // 糊の塊の大きさ
+  max  : 8,        // 1 個の糊がくっつける相手の数
+  cool : 1.0,      // 剥がれてから貼り直せるまで（秒）
+};
+function makeGlue(x, y, o={}){
+  const b = addBody(new Body({kind:'circle', x, y, radius:o.r ?? GLUE.r,
+    rest:0.02, fric:0.95, density:0.004, color:'#ffd23f'}));
+  b.glue = {on:new Set(), cool:0};
+  b.fuel = FUEL.glue;                          // よく燃える（燃え尽きると接着も外れる）
+  world.glues.push(b);
+  return [b];
+}
+// 触れた点で貼り付ける（角度も保つのでほぼ溶接）
+function stickGlue(g, o, at){
+  const j = new Joint(g, o, at, {
+    angK:70, angS:1.0, breakForce:BREAK.glue, tag:'glue',
+    onBreak: ()=>{ g.glue.on.delete(o); g.glue.cool = world.time + GLUE.cool; },
+  });
+  world.joints.push(j);
+  g.glue.on.add(o);
+}
+// くっつきを全部外す（メニューから）
+function unstickGlue(list){
+  const set = new Set(list);
+  world.joints = world.joints.filter(j=>!(j.tag==='glue' && set.has(j.a)));
+  for(const g of list){ g.glue.on.clear(); g.glue.cool = world.time + GLUE.cool; }
+}
+function updateGlue(dt){
+  for(let i=world.glues.length-1;i>=0;i--) if(world.glues[i].dead) world.glues.splice(i,1);
+  if(!world.glues.length) return;
+  for(const g of world.glues){
+    for(const o of g.glue.on) if(o.dead) g.glue.on.delete(o);   // 消えた相手を忘れる
+  }
+  for(const m of world.manifolds){
+    const g = m.a.glue ? m.a : m.b.glue ? m.b : null;
+    if(!g || g.dead || g.isStatic) continue;
+    const o = m.a === g ? m.b : m.a;
+    const gl = g.glue;
+    if(o.dead || world.time < gl.cool) continue;
+    if(gl.on.has(o) || gl.on.size >= GLUE.max) continue;
+    stickGlue(g, o, m.pts[0]);
+  }
+}
+
+/* ------------------------------- 火 --------------------------------------
+   燃える物（木の家具・木の棒・剣・糊・脆い壁）だけが燃料を持つ。触れている物と
+   関節でつながっている物へ燃え広がり、燃料を使い切ると照りを残して燃え尽きる。
+   爆弾は燃えないが、火が触れると導火線に引火して爆発する。
+   -------------------------------------------------------------------------- */
+// 燃え尽きるまでの秒数（blue は、本来燃えない物が青い炎で燃えるときの長さ）
+const FUEL = {wood:5, stick:3.5, sword:9, glue:2, brick:6, crate:5.5, person:4, blue:3};
+const FIRE = {
+  catch : 0.7,      // 火に触れてから燃え移るまで（秒）
+  forget: 0.25,     // 火から離れてこれだけ経つと熱がさめる（秒）
+  bomb  : 0.15,     // 爆弾に引火してから爆発するまで（秒）
+};
+const setFuel = (bodies, v)=>{ for(const b of bodies) b.fuel = v; return bodies; };
+
+// blue（青い炎）を渡すと、本来燃えない物（鉄・石・玉・車…）にも火がつく。
+// 世界の枠（床・壁の外周）だけは、燃やすと世界が壊れるので対象外
+function igniteBody(b, blue){
+  if(!b || b.dead || borders.includes(b)) return false;
+  if(b.bomb){ b.bomb.at = Math.min(b.bomb.at, world.time + FIRE.bomb); return true; }
+  if(b.fire) return false;
+  if(!b.fuel){
+    if(!blue) return false;
+    b.fuel = FUEL.blue;                 // 青い炎が燃える物に変えてしまう
+  }
+  b.fire = {t:0, blue:!!blue};
+  world.fires.push(b);
+  playSfx('fire');
+  return true;
+}
+// 火のそばの物を温める。温まりきると燃え出す（青い炎は燃えない物にも移る）
+function warmBody(o, dt, blue){
+  if(o.dead || o.fire || borders.includes(o)) return;
+  if(o.bomb){ o.bomb.at = Math.min(o.bomb.at, world.time + FIRE.bomb); return; }
+  if(!o.fuel && !blue) return;
+  if(world.time - (o.heatAt||0) > FIRE.forget) o.heat = 0;   // 離れている間に冷めた
+  o.heat = (o.heat||0) + dt;
+  o.heatAt = world.time;
+  if(o.heat >= FIRE.catch) igniteBody(o, blue);
+}
+function updateFire(dt){
+  for(let i=world.fires.length-1;i>=0;i--) if(world.fires[i].dead) world.fires.splice(i,1);
+  if(!world.fires.length) return;
+  const burning = new Set(world.fires);
+  // (1) 触れている物へ燃え移る（青い炎からは青い炎が移る）
+  for(const m of world.manifolds){
+    if(burning.has(m.a) === burning.has(m.b)) continue;
+    const src = burning.has(m.a) ? m.a : m.b;
+    warmBody(src === m.a ? m.b : m.a, dt, src.fire.blue);
+  }
+  // (2) 関節でつながっている物へ燃え移る（同じ部品同士は触れ合わないため）
+  for(const j of world.joints){
+    if(burning.has(j.a) === burning.has(j.b)) continue;
+    const src = burning.has(j.a) ? j.a : j.b;
+    warmBody(src === j.a ? j.b : j.a, dt, src.fire.blue);
+  }
+  // (3) 燃料を使い切ったら燃え尽きて消える
+  const burnt = [];
+  for(const b of world.fires){
+    b.fire.t += dt;
+    if(b.fire.t >= b.fuel) burnt.push(b);
+  }
+  for(const b of burnt){
+    world.flashes.push({x:b.pos.x, y:b.pos.y, r:Math.max(b.bound,16), t:0});
+    removeBody(b);
+  }
+}
+
+// 限界を超える力がかかったジョイントを壊す（＝物体が分断される）
+// ただしマウスで引っぱっている本体の関節は壊さない（引きずるだけでちぎれては
+// 操作にならないため。ぶつけた衝撃で壊れるのは通常どおり）
+/* ---------------- パーツの間に挟まった物によるつなぎ目の分解 --------------
+   組み立て物（人・乗り物・家具など）のつなぎ目に、よその物が食い込んだまま
+   一定時間たつと、そこが外れる。乗せてあるだけでは外れず、両側のパーツから
+   逆向き（に近い向き）に押されている＝挟まっているときだけ時間が進む。
+   抜ければ経過は戻る。スーパー糊のような壊れないつなぎ目は対象外。
+   -------------------------------------------------------------------------- */
+const JAM = {
+  time    : 3.0,     // 挟まったままこの秒数でつなぎ目が外れる
+  recover : 2,       // 抜けたときに戻る速さ（溜まる速さの何倍か）
+  squeeze : 0.25,    // 両側から押される向きの内積がこれ未満なら「挟まった」
+  force   : 800,     // 押される力がこれ未満なら、軽く触れているだけとみなす
+};
+// 挟まって分解を起こせるのは「バラの物」だけ。人どうし・家具どうしのように
+// 組み立て物が寄りかかっている所まで数えると、並べて置いただけで壊れてしまう。
+// 砂粒は隙間に入り込むのが当たり前なので数えない
+const canJam = o => !o.group && !o.sand && !o.isStatic;
+function updateJams(dt){
+  if(!world.joints.length) return;
+  // このステップで触れ合っている相手と、「押している向き」を集める
+  const touch = new Map();                     // 押す側 → Map(押される側 → 向きと力)
+  const put = (from, to, x, y, f)=>{
+    let m = touch.get(from); if(!m) touch.set(from, m = new Map());
+    m.set(to, {x, y, f});
+  };
+  for(const m of world.manifolds){
+    if(!canJam(m.a) && !canJam(m.b)) continue;
+    let nI = 0; for(const c of m.pts) nI += c.nI;
+    const f = nI/dt;                           // 押し合っている力
+    put(m.a, m.b,  m.n.x,  m.n.y, f);          // 法線は a → b 向き
+    put(m.b, m.a, -m.n.x, -m.n.y, f);
+  }
+  for(let i=world.joints.length-1; i>=0; i--){
+    const j = world.joints[i];
+    if(j.breakForce === Infinity){ j.jam = 0; continue; }
+    const A = touch.get(j.a), B = touch.get(j.b);
+    let jammed = false;
+    if(A && B){
+      for(const [o, na] of A){
+        if(o === j.b || !canJam(o)) continue;
+        const nb = B.get(o);
+        if(!nb) continue;
+        if(na.f < JAM.force || nb.f < JAM.force) continue;   // 軽く触れているだけ
+        if(na.x*nb.x + na.y*nb.y < JAM.squeeze){ jammed = true; break; }
+      }
+    }
+    if(jammed){
+      j.jam = (j.jam || 0) + dt;
+      if(j.jam >= JAM.time){
+        world.joints.splice(i, 1);
+        if(j.onBreak) j.onBreak(j);
+      }
+    }else if(j.jam){
+      j.jam = Math.max(0, j.jam - dt*JAM.recover);
+    }
+  }
+}
+
+function updateBreaks(dt){
+  const held = grab.body ? grab.body.group : 0;
+  for(let i=world.joints.length-1; i>=0; i--){
+    const j = world.joints[i];
+    if(j.breakForce === Infinity || world.time < j.armAt) continue;
+    if(held && (j.a.group===held || j.b.group===held)) continue;
+    if(Math.hypot(j.accX, j.accY)/dt > j.breakForce){
+      world.joints.splice(i,1);
+      if(j.onBreak) j.onBreak(j);
+    }
+  }
+}
+
+// 車輪モーター：目標角速度に近づける角インパルスを与え、反作用を車体へ返す
+function applyMotors(dt){
+  if(!world.drive) return;
+  for(const v of world.vehicles){
+    if(v.chassis.isStatic) continue;               // 固定された車は走らない
+    for(const w of v.wheels){
+      if(w.isStatic) continue;
+      const ii = w.invInertia + v.chassis.invInertia;
+      if(ii <= 0) continue;
+      const target = world.drive*v.maxOmega;
+      const max = v.torque*dt;
+      const imp = clamp((target - w.angVel)/ii, -max, max);
+      w.angVel += imp*w.invInertia;
+      v.chassis.angVel -= imp*v.chassis.invInertia;
+    }
+  }
+}
+
+/* ぶつかりそうな組を絞り込む。総当たりだと物体数の 2 乗で重くなるので、
+   x 方向に並べて「x の範囲が重なっている相手」だけを調べる（掃き寄せ法）。
+   砂粒のように小さな物が増えても、近所としか比べないので軽い。         */
+function broadphase(){
+  const pairs = [], bs = world.bodies;
+  const order = bs.slice().sort((p,q)=>(p.pos.x-p.bound)-(q.pos.x-q.bound));
+  const active = [];
+  for(const b of order){
+    const lo = b.pos.x - b.bound;
+    for(let i=active.length-1;i>=0;i--){          // x 範囲が終わった物を外す
+      if(active[i].pos.x + active[i].bound < lo) active.splice(i,1);
+    }
+    for(const a of active){
+      if(a.isStatic && b.isStatic) continue;
+      if(a.group && a.group===b.group) continue;   // 同一パーツ同士は無視
+      const dx=b.pos.x-a.pos.x, dy=b.pos.y-a.pos.y;
+      const r=a.bound+b.bound;
+      if(dx*dx+dy*dy <= r*r) pairs.push([a,b]);
+    }
+    active.push(b);
+  }
+  return pairs;
+}
+
+/* 接触を解く反復回数。ふつうは 12 回でしっかり解くが、砂を大量に撒くなど
+   接触が増えすぎたときは回数を落として速度を優先する（砂の山は多少ゆるくても
+   見た目に響かない）。積み木くらいの数なら今までどおり 12 回              */
+function solveIterations(){
+  const n = world.manifolds.length;
+  if(n <= 700) return world.iterations;
+  return Math.max(6, Math.round(world.iterations - (n-700)/220));
+}
+
+function step(dt){
+  const bs = world.bodies;
+  world.time += dt;
+
+  // 1. 速度に重力を反映 → モーター・バランス制御・棒の握り判定
+  for(const b of bs){
+    if(b.isStatic) continue;
+    b.vel.y += world.gravity*dt;
+  }
+  applyMotors(dt);
+  updatePoses(dt);
+  applyBalance(dt);
+  updateSticks(dt);
+
+  // 2. 衝突検出
+  world.manifolds.length = 0;
+  for(const [a,b] of broadphase()){
+    const info = collide(a,b);
+    if(info) world.manifolds.push(new Manifold(a,b,info));
+  }
+
+  // 3. 事前計算 → 反復して解く
+  for(const m of world.manifolds) m.prestep(dt);
+  for(const j of world.joints)    j.prestep(dt);
+  collisionSounds();                       // ぶつかった音（勢いを見て鳴らす）
+  grab.accX = 0; grab.accY = 0;
+  const iters = solveIterations();
+  for(let it=0; it<iters; it++){
+    solveMouseJoint(dt);
+    for(const j of world.joints)    j.solve();
+    for(const m of world.manifolds) m.solve();
+  }
+  updateBreaks(dt);
+  updateJams(dt);
+  updateGlue(dt);
+  updateFire(dt);
+  updateBombs(dt);
+  updateCuts(dt);
+  updateBullets(dt);
+
+  // 爆風の表示を進める
+  for(let i=world.flashes.length-1;i>=0;i--){
+    if((world.flashes[i].t += dt) > FLASH_LIFE) world.flashes.splice(i,1);
+  }
+
+  // 4. 位置を更新
+  for(const b of bs){
+    if(b.isStatic) continue;
+    const sp = Math.hypot(b.vel.x, b.vel.y);
+    if(sp > 5000){ const k=5000/sp; b.vel.x*=k; b.vel.y*=k; }   // すり抜け防止の上限
+    // 向きを固定した物は、バランス制御などが直接書き込んだ回転も打ち消す
+    b.angVel = b.angLock ? 0 : clamp(b.angVel, -40, 40);
+    b.pos.x += b.vel.x*dt;
+    b.pos.y += b.vel.y*dt;
+    b.angle += b.angVel*dt;
+    b.vel.x *= 0.9995; b.vel.y *= 0.9995; b.angVel *= 0.995;
+    b.syncRot();
+  }
+
+  // 5. 世界の外へ抜けたものを掃除
+  const W=arena.w, H=arena.h;
+  for(let i=bs.length-1;i>=0;i--){
+    const b=bs[i];
+    if(b.isStatic) continue;
+    if(b.pos.y > H+900 || b.pos.y < -4000 || b.pos.x < -900 || b.pos.x > W+900){
+      removeBody(b);
+    }
+  }
+}
+
+/* 一時停止したままつかんで動かすためのステップ。
+   重力もモーターも時間も進めず、「つかんだ点」と関節・接触だけを解いて位置を
+   動かす。人形のポーズをその場で整えるような操作ができる。
+   止まっている世界に勢いが残らないよう、速度は解く前に 0 にして、終わったら
+   元に戻す（再開したとき、停止前の勢いのまま動き出す）                     */
+function dragStep(dt){
+  const bs = world.bodies;
+  const keep = bs.map(b=>[b.vel.x, b.vel.y, b.angVel]);
+  for(const b of bs){ b.vel.x=0; b.vel.y=0; b.angVel=0; }
+
+  world.manifolds.length = 0;
+  for(const [a,b] of broadphase()){
+    const info = collide(a,b);
+    if(info) world.manifolds.push(new Manifold(a,b,info));
+  }
+  for(const m of world.manifolds) m.prestep(dt);
+  for(const j of world.joints)    j.prestep(dt);
+  grab.accX = 0; grab.accY = 0;
+  const iters = solveIterations();
+  for(let it=0; it<iters; it++){
+    solveMouseJoint(dt);
+    for(const j of world.joints)    j.solve();
+    for(const m of world.manifolds) m.solve();
+  }
+  for(const b of bs){
+    if(b.isStatic) continue;
+    b.pos.x += b.vel.x*dt;
+    b.pos.y += b.vel.y*dt;
+    b.angle += (b.angLock ? 0 : b.angVel)*dt;
+    b.syncRot();
+  }
+  bs.forEach((b,i)=>{ b.vel.x=keep[i][0]; b.vel.y=keep[i][1]; b.angVel=keep[i][2]; });
+}
+
+/* --------------------------- 形の生成ヘルパ ----------------------------- */
+const PALETTE = ['#f2545b','#f5a623','#f7d154','#5ecb8f','#4cc9f0','#7b8cff','#c77dff','#ff8fab','#57d4c0'];
+const SUPER_COLORS = ['#ff2e63','#00e5ff','#ffe600','#7cff3d','#ff7ae0','#ff8c1a'];  // スーパーボール
+const pick = ()=> PALETTE[(Math.random()*PALETTE.length)|0];
+const rectVerts = (w,h)=>[{x:-w/2,y:-h/2},{x:w/2,y:-h/2},{x:w/2,y:h/2},{x:-w/2,y:h/2}];
+
+function makeShape(shape, x, y, size, opts={}){
+  const base = {x, y, rest:ui.rest, fric:ui.fric, color:opts.color||pick(),
+                angle:opts.angle||0, vx:opts.vx||0, vy:opts.vy||0};
+  switch(shape){
+    case 'ball':  return new Body({...base, kind:'circle', radius:size*0.55});
+    case 'plank': return new Body({...base, kind:'poly', verts:rectVerts(size*3.2, size*0.5)});
+    case 'tri': {
+      const s=size*0.78;
+      return new Body({...base, kind:'poly',
+        verts:[{x:0,y:-s},{x:s*0.95,y:s*0.72},{x:-s*0.95,y:s*0.72}]});
+    }
+    case 'hex': {
+      const r=size*0.62, vs=[];
+      for(let i=0;i<6;i++){ const a=i/6*Math.PI*2; vs.push({x:Math.cos(a)*r, y:Math.sin(a)*r}); }
+      return new Body({...base, kind:'poly', verts:vs});
+    }
+    case 'super': {                                   // スーパーボール：よく跳ねるゴム玉
+      const b = new Body({...base, kind:'circle', radius:size*0.42,
+        rest:0.92, fric:0.55, density:0.0025,
+        color: opts.color || SUPER_COLORS[(Math.random()*SUPER_COLORS.length)|0]});
+      b.bouncy = true;
+      return b;
+    }
+    case 'crate': {                                   // 木の箱：軽くてよく燃える
+      const s = size*1.35;
+      const b = new Body({...base, kind:'poly', verts:rectVerts(s,s),
+                          color:opts.color||'#b07a3e', density:0.0018, fric:0.62});
+      b.crate = s; b.fuel = FUEL.crate;
+      return b;
+    }
+    default:      return new Body({...base, kind:'poly', verts:rectVerts(size,size)});
+  }
+}
+function makeWall(cx,cy,w,h){
+  return new Body({kind:'poly', x:cx, y:cy, verts:rectVerts(w,h),
+                   isStatic:true, rest:0.05, fric:0.7, color:'#39414f'});
+}
+
+/* --------------------- 人・乗り物（複合オブジェクト）--------------------
+   パーツをジョイントで繋いで作る。同じ group を振ることでパーツ同士は
+   衝突しない。関節の angK が小さいほどぐにゃぐにゃになる。
+   ----------------------------------------------------------------------- */
+const WELD = {angK:70, angS:1.0, breakForce:BREAK.weld, tag:'weld'};   // ほぼ溶接（フレーム用）
+
+// パーツ組み立て用の小さなヘルパ
+function partFactory(ox, oy, group){
+  return {
+    group,
+    // home＝組み立て時の相対位置。姿勢を組み直すときに使う
+    box(x,y,w,h,o={}){ const b = addBody(new Body({kind:'poly', x:ox+x, y:oy+y,
+      verts:rectVerts(w,h), group, rest:o.rest??0.05, fric:o.fric??0.6,
+      color:o.color||'#8d97ad'})); b.home={x,y}; return b; },
+    circle(x,y,r,o={}){ const b = addBody(new Body({kind:'circle', x:ox+x, y:oy+y,
+      radius:r, group, rest:o.rest??0.1, fric:o.fric??0.9,
+      color:o.color||'#4a5162', density:o.density})); b.home={x,y}; return b; },
+    join(a,b,x,y,o){ const j=new Joint(a,b,{x:ox+x, y:oy+y}, o); world.joints.push(j); return j; },
+  };
+}
+
+// 車輪の取り付け（外れたらモーター対象から外す）
+function wheelJoint(veh, wheel){
+  return {tag:'wheel', breakForce:BREAK.wheel, onBreak:()=>{
+    const i = veh.wheels.indexOf(wheel);
+    if(i>=0) veh.wheels.splice(i,1);
+  }};
+}
+
+// 人（ラグドール）: 頭・胴・腰・腕4本・脚4本・足2つ
+function makePerson(x, y, o={}){
+  const g = world.groupSeq++;
+  const P = partFactory(x, y, g);
+  const skin='#f0b083', cloth=o.color||PALETTE[(Math.random()*PALETTE.length)|0];
+  // 体がちぎれたらバランス制御をやめる
+  const rec = {parts:[], core:[], feet:[], hands:[], hip:null, torso:null, head:null,
+               standing:true, broken:false, group:g,
+               pose:0, balance:'full', poseJoints:[]};
+  const snap = ()=>{ rec.broken=true; rec.standing=false; };
+  const ARM  = {angK:9,  angS:0.10, breakForce:BREAK.arm, onBreak:snap, tag:'arm'};
+  const LEG  = {angK:70, angS:1.0,  breakForce:BREAK.leg, onBreak:snap, tag:'leg'};
+  // ポーズで目標角を差し替える関節を、部位名と左右（-1:左 / +1:右）で覚えておく
+  const reg = (key, side, base, j)=>{
+    rec.poseJoints.push({key, side, j, base:{angK:base.angK, angS:base.angS}});
+  };
+
+  const head  = P.circle(0,-46,10,{color:skin});
+  head.isHead = true;                     // 手が「つながっている」と判定する行き先
+  const torso = P.box(0,-22,21,34,{color:cloth});
+  const hip   = P.box(0,-1,20,14,{color:cloth});
+  const parts = [head, torso, hip];
+  const core  = [hip, torso];             // バランス制御をかける胴体・脚
+  const feet  = [], hands = [];
+  reg('neck',  1, LEG, P.join(torso, head, 0, -37, LEG));
+  reg('waist', 1, LEG, P.join(hip, torso, 0, -7, LEG));
+
+  for(const s of [-1,1]){                 // 左右の腕・脚
+    const uArm = P.box(s*14,-32,7,22,{color:cloth});
+    const fArm = P.box(s*14,-10,7,20,{color:skin});
+    const thigh= P.box(s*6,16,9,26,{color:cloth});
+    const shin = P.box(s*6,42,8,26,{color:skin});
+    const foot = P.box(s*8,57,15,7,{color:'#2f3542', fric:0.95});
+    parts.push(uArm,fArm,thigh,shin,foot);
+    core.push(thigh, shin); feet.push(foot);
+    hands.push({body:fArm, local:{x:0, y:10}});   // 前腕の先＝手
+    reg('shoulder', s, ARM, P.join(torso, uArm, s*14, -40, ARM));
+    reg('elbow',    s, ARM, P.join(uArm,  fArm, s*14, -21, ARM));
+    reg('hip',      s, LEG, P.join(hip,   thigh, s*6,   5, LEG));
+    reg('knee',     s, LEG, P.join(thigh, shin,  s*6,  29, LEG));
+    reg('ankle',    s, LEG, P.join(shin,  foot,  s*8,  54, LEG));
+  }
+  Object.assign(rec, {parts, core, feet, hands, hip, torso, head});
+  world.people.push(rec);
+  return setFuel(parts, FUEL.person);      // 体も燃える
+
+}
+
+/* ------------------------------ ポーズ ----------------------------------
+   関節の「目標角」を差し替えて姿勢を作る。角度は真下を向いた状態から測った
+   相対角（ラジアン）で、+ が画面の時計回り／- が反時計回り。数値の代わりに
+   関数を渡すと左右の符号 s(-1:左 / +1:右) を受け取れる。
+     a … 目標角 / k … 角度バネの強さ / r … 1反復あたりの適用率
+   （k・r を省略するとその関節の既定値。all は全関節への既定指定）
+   balance … full:直立制御 / upright:上体だけ起こす / off:制御しない
+   ------------------------------------------------------------------------ */
+const HOLD = {k:40, r:0.5};      // 腕は既定だとぶらぶらなので、ポーズ中は硬くする
+const HALF = Math.PI/2;
+const POSES = [
+  {name:'ふつう',       balance:'full',    j:{}},
+  {name:'バンザイ',     balance:'full',    j:{
+    shoulder:{a:s=>-s*2.65, ...HOLD}, elbow:{a:0, ...HOLD}}},
+  {name:'前ならえ',     balance:'full',    j:{
+    shoulder:{a:-HALF, ...HOLD},      elbow:{a:0, ...HOLD}}},
+  {name:'Tポーズ',      balance:'full',    j:{
+    shoulder:{a:s=>-s*HALF, ...HOLD}, elbow:{a:0, ...HOLD}}},
+  {name:'ガッツポーズ', balance:'full',    j:{      // ひじを曲げて拳を上げる
+    shoulder:{a:s=>-s*0.45, ...HOLD}, elbow:{a:s=>-s*2.20, ...HOLD}}},
+  {name:'しゃがむ',     balance:'full',    j:{
+    shoulder:{a:-1.30, ...HOLD}, elbow:{a:0, ...HOLD},
+    hip:{a:-1.00}, knee:{a:2.00}, ankle:{a:-1.00}}},
+  {name:'座る',         balance:'upright', j:{      // 足を前へ投げ出して床に座る
+    shoulder:{a:0.35, ...HOLD}, elbow:{a:0, ...HOLD},
+    hip:{a:-HALF}, knee:{a:0}, ankle:{a:0}}},
+  {name:'脱力',         balance:'off',     all:{k:0}, j:{}},
+];
+
+const POSE_SPEED = 6.5;          // 目標角へ動かす速さ（rad/秒）
+
+// 倒れた人をその場で立ち姿勢に組み直す。受動的な関節だけでは自力で起き
+// 上がれないので、ポーズを選び直したときだけこれで立たせる（足の裏の位置と
+// 左右の位置は保つので、その場で「立ち直る」ように見える）
+const FOOT_HOME = 60;                        // 組み立て時の原点から足の裏まで
+function standUp(p){
+  const parts = p.parts.filter(b=>!b.dead && b.home);
+  if(!parts.length) return;
+  let low = -Infinity, sx = 0;
+  for(const b of parts){ low = Math.max(low, b.pos.y + b.bound); sx += b.pos.x; }
+  const ox = sx/parts.length, oy = low - FOOT_HOME;
+  for(const b of parts){
+    b.pos.x = ox + b.home.x; b.pos.y = oy + b.home.y;
+    b.angle = 0; b.syncRot();
+    b.vel.x = 0; b.vel.y = 0; b.angVel = 0;
+  }
+  for(const e of p.poseJoints) e.j.refAngle = 0;    // 関節の基準もまっすぐへ
+}
+
+function applyPose(p, idx){
+  const pose = POSES[idx]; if(!pose) return;
+  const prev = p.balance || 'full';
+  p.pose    = idx;
+  p.balance = pose.balance || 'full';
+  for(const e of p.poseJoints){
+    const spec = {...(pose.all||{}), ...(pose.j[e.key]||{})};
+    e.j.poseRef = typeof spec.a === 'function' ? spec.a(e.side) : (spec.a || 0);
+    e.j.angK    = spec.k ?? e.base.angK;
+    e.j.angS    = spec.r ?? e.base.angS;
+  }
+  // 倒れていてもポーズを選べば起き上がれるよう、しばらく制御を効かせ続ける
+  if(p.balance !== 'off'){
+    p.standing = true;
+    p.riseUntil = world.time + 1.2;
+    // 大きく倒れている／座り込んでいる状態から立ちポーズへ移るときは、
+    // 自力では起き上がれないので立ち姿勢に組み直してから新しいポーズへ
+    const down = Math.abs(wrapAngle(p.torso.angle)) > 1.0 ||
+                 (prev !== 'full' && p.balance === 'full');
+    if(!p.broken && down) standUp(p);
+  }else{
+    p.standing = false;                        // 脱力：制御をやめて崩れ落ちる
+  }
+}
+
+// 目標角へ少しずつ寄せる（一気に切り替えると関節が暴れるため）
+function updatePoses(dt){
+  const d = POSE_SPEED*dt;
+  for(const p of world.people){
+    for(const e of p.poseJoints){
+      const j = e.j;
+      if(j.poseRef === undefined || j.refAngle === j.poseRef) continue;
+      const diff = wrapAngle(j.poseRef - j.refAngle);
+      j.refAngle = Math.abs(diff) <= d ? j.poseRef : j.refAngle + (diff<0?-d:d);
+    }
+  }
+}
+
+// 手に持てる棒（人の手が近づくと自動でくっつく）
+// gx,gw は握れる範囲（中心と半分の長さ）。省略すると全体を握れる
+function makeHoldable(x, y, o){
+  const b = addBody(new Body({kind:'poly', x, y, verts:o.verts || rectVerts(o.w, o.h),
+    angle:o.angle ?? -0.25, rest:o.rest ?? 0.15, fric:0.6,
+    color:o.color, density:o.density}));
+  b.stick = {joint:null, cool:0, cx:o.gx ?? 0, hw:o.gw ?? o.w/2, hh:o.h/2};
+  world.sticks.push(b);
+  return [b];
+}
+/* ------------------------------- 砂 --------------------------------------
+   小さな粒をたくさん置いて砂にする。1 回置くと数粒、ドラッグすると流れるように
+   撒ける。粒には上限があり、超えたぶんは古い粒から消える（作った物より先に
+   砂が消えるので、砂で遊んでも他が巻き添えにならない）
+   -------------------------------------------------------------------------- */
+const SAND = {r:2.6, per:9, max:800, spread:8};
+const SAND_COLORS = ['#e8cf9a', '#d8bc84', '#f0dcae'];
+function makeSand(x, y){
+  const out = [];
+  for(let i=0;i<SAND.per;i++){
+    const a = Math.random()*Math.PI*2, d = Math.random()*SAND.spread;
+    const b = addBody(new Body({kind:'circle',
+      x: x + Math.cos(a)*d, y: y + Math.sin(a)*d,
+      radius: SAND.r*(0.85 + Math.random()*0.3),
+      rest:0, fric:0.95, density:0.0015,
+      color: SAND_COLORS[(Math.random()*SAND_COLORS.length)|0]}));
+    // 粒が回らないようにする。丸いままだとビー玉のように転がって
+    // どこまでも散らばるが、回転を止めると擦れて止まり、砂らしく積もる
+    b.setAngLock(true);
+    b.sand = true;
+    world.sand.push(b);
+    out.push(b);
+  }
+  while(world.sand.length > SAND.max) removeBody(world.sand[0]);
+  return out;
+}
+
+// 木の棒（軽い）／鉄の棒（重い＝当たれば派手に壊れる）
+function makeStick(x, y, o={}){
+  return setFuel(makeHoldable(x, y, {w:78, h:9, density:0.0016, color:'#a4753c', ...o}),
+                 FUEL.stick);
+}
+function makeIronRod(x, y, o={}){
+  return makeHoldable(x, y, {w:88, h:12, density:0.0075, color:'#9099ab', rest:0.1, ...o});
+}
+
+/* ------------------------------- 剣 --------------------------------------
+   勢いよく当たった物を刃の線で真っ二つにする。刃が通った関節も切れるので、
+   人や車は分断される。柄の部分では切れない。人が持てる（手が柄に近づくと握る）
+   -------------------------------------------------------------------------- */
+const CUT = {
+  speed   : 380,     // この速さ(px/秒)以上で当たると切れる。触れただけでは切れない
+                     // （380px/秒 ＝ 80px 落とした程度。軽く振るだけで切れる）
+  minArea : 36,      // これより小さいかけらは作らない（腕や脚のような細い物も切れる）
+  near    : 18,      // 刃の線からこの距離にある関節は切れる
+  split   : 60,      // 切った直後に左右へ離れる速さ（px/秒）
+};
+const SWORD = {
+  hilt    : 26,        // 柄の長さ（この長さぶんだけ手元側が柄）
+  density : 0.0015,    // 軽い（木の棒 1.12 に対して 1.4 くらい）
+  grip    : {angK:44, angS:0.5},   // 手にしっかり固定する（ぶらつかせない）
+};
+function makeSword(x, y, o={}){
+  // 柄側を太くして重心を手元へ寄せてある（実際の剣と同じ balance の取り方）
+  const [b] = makeHoldable(x, y, {
+    verts:[{x:-52,y:-6},{x:36,y:-4},{x:52,y:0},{x:36,y:4},{x:-52,y:6}],
+    w:104, h:12,
+    density:SWORD.density, color:'#cdd6e5', rest:0.1, ...o});
+  // 多角形は重心が原点に来るよう作り直されるので、握る場所と刃の範囲は
+  // 出来上がった形から測り直す（決め打ちだと数 px ずれて柄の外を握ってしまう）
+  const minX = Math.min(...b.verts.map(v=>v.x));
+  const maxX = Math.max(...b.verts.map(v=>v.x));
+  b.sword = {hilt:minX, x0:minX+SWORD.hilt, tip:maxX};   // 刃は x0 から先だけ
+  Object.assign(b.stick, {
+    cx  : minX + SWORD.hilt/2,   // いつも柄の中央を握る（端を持つと振り回される）
+    hw  : SWORD.hilt/2,
+    fix : true,                  // 触れた場所ではなく、決まった位置で握る
+    grip: SWORD.grip,
+  });
+  b.fuel  = FUEL.sword;                        // 柄が木なので火はつく（燃えにくい）
+  world.swords.push(b);
+  return [b];
+}
+
+/* 凸多角形を直線（点 p・法線 n）で 2 つに分ける */
+function splitPoly(verts, p, n){
+  const A=[], B=[];
+  const side = v => (v.x-p.x)*n.x + (v.y-p.y)*n.y;
+  for(let i=0;i<verts.length;i++){
+    const v = verts[i], w = verts[(i+1)%verts.length];
+    const dv = side(v), dw = side(w);
+    if(dv <= 0) A.push(v);
+    if(dv >= 0) B.push(v);
+    if(dv*dw < 0){                              // 辺が線をまたぐ → 交点を両方に足す
+      const t = dv/(dv-dw);
+      const c = {x:v.x+(w.x-v.x)*t, y:v.y+(w.y-v.y)*t};
+      A.push(c); B.push({x:c.x, y:c.y});
+    }
+  }
+  return [A,B];
+}
+function polyArea(vs){
+  let a=0;
+  for(let i=0;i<vs.length;i++){ const p=vs[i], q=vs[(i+1)%vs.length]; a += p.x*q.y - q.x*p.y; }
+  return Math.abs(a)*0.5;
+}
+function polyCentroid(vs){
+  let a=0, cx=0, cy=0;
+  for(let i=0;i<vs.length;i++){
+    const p=vs[i], q=vs[(i+1)%vs.length];
+    const cr = p.x*q.y - q.x*p.y;
+    a += cr; cx += (p.x+q.x)*cr; cy += (p.y+q.y)*cr;
+  }
+  a *= 0.5;
+  return Math.abs(a) < 1e-9 ? {x:0,y:0} : {x:cx/(6*a), y:cy/(6*a)};
+}
+
+// 刃の線に沿って t を 2 つに割る。細くなりすぎるなら切らない
+function sliceBody(t, blade){
+  if(t.isStatic || t.dead) return false;
+  if(t.bomb){ explode(t); return true; }        // 爆弾を斬ると爆発する
+  const p = t.toLocal(blade.pos);
+  const d = t.dirLocal(blade.dirWorld({x:1, y:0}));
+  const n = {x:-d.y, y:d.x};
+  let verts = t.verts;
+  if(t.kind === 'circle'){                      // 玉は多角形に近似してから切る
+    verts = [];
+    for(let i=0;i<12;i++){
+      const a = i/12*Math.PI*2;
+      verts.push({x:Math.cos(a)*t.radius, y:Math.sin(a)*t.radius});
+    }
+  }
+  const [A,B] = splitPoly(verts, p, n);
+  if(A.length<3 || B.length<3) return false;
+  if(polyArea(A)<CUT.minArea || polyArea(B)<CUT.minArea) return false;
+
+  const nw = t.dirWorld(n);
+  for(const [piece, sign] of [[A,-1],[B,1]]){
+    const c  = polyCentroid(piece);
+    const at = t.toWorld(c);
+    const v0 = t.velAt(at);
+    addBody(new Body({kind:'poly', x:at.x, y:at.y, angle:t.angle,
+      verts:piece.map(v=>({x:v.x-c.x, y:v.y-c.y})),
+      vx:v0.x + nw.x*sign*CUT.split, vy:v0.y + nw.y*sign*CUT.split,
+      angVel:t.angVel, rest:t.rest, fric:t.fric, color:t.color,
+      group:t.group, density:t.density}));
+  }
+  const per = personOf(t);
+  if(per){ per.broken = true; per.standing = false; }
+  removeBody(t);
+  playSfx('cut');
+  return true;
+}
+
+// 点と線分の距離
+function segDist(p, a, b){
+  const ax=b.x-a.x, ay=b.y-a.y;
+  const l = ax*ax + ay*ay;
+  const t = l ? clamp(((p.x-a.x)*ax + (p.y-a.y)*ay)/l, 0, 1) : 0;
+  return Math.hypot(p.x-(a.x+ax*t), p.y-(a.y+ay*t));
+}
+
+function updateCuts(dt){
+  for(let i=world.swords.length-1;i>=0;i--) if(world.swords[i].dead) world.swords.splice(i,1);
+  if(!world.swords.length) return;
+
+  // (1) 刃が勢いよく当たった物を切る
+  for(const m of world.manifolds){
+    const s = m.a.sword ? m.a : m.b.sword ? m.b : null;
+    if(!s || s.dead) continue;
+    const o = m.a === s ? m.b : m.a;
+    if(o.dead || o.isStatic || o.sword) continue;
+    if(m.rel0 < CUT.speed) continue;
+    if(s.toLocal(m.pts[0]).x*s.flip.x < s.sword.x0) continue;   // 柄では切れない
+    sliceBody(o, s);
+  }
+  // (2) 刃が通った関節を切る（持ち主の関節は切らない）
+  for(const s of world.swords){
+    const f = s.flip.x;                                  // 反転した剣は刃も逆向き
+    const a = s.toWorld({x:s.sword.x0*f, y:0}), b = s.toWorld({x:s.sword.tip*f, y:0});
+    for(let i=world.joints.length-1;i>=0;i--){
+      const j = world.joints[i];
+      if(j.breakForce === Infinity) continue;
+      if(s.group && (j.a.group===s.group || j.b.group===s.group)) continue;
+      const q = j.a.toWorld(j.localA);
+      if(segDist(q, a, b) > CUT.near) continue;
+      if(V.len(V.sub(s.velAt(q), j.a.velAt(q))) < CUT.speed) continue;
+      world.joints.splice(i,1);
+      if(j.onBreak) j.onBreak(j);
+    }
+  }
+}
+
+/* ------------------------------- 銃 --------------------------------------
+   ダブルタップのメニューの「撃つ」で弾が飛ぶ。弾はボディではなく点として
+   飛ばし、1 ステップ分の線分で当たり判定をするのですり抜けない。
+   人が持てるので、「前ならえ」のポーズを取らせると前を狙える。
+   -------------------------------------------------------------------------- */
+// hit は当たった物に与える力積、recoil は撃った銃が受ける反動の力積。
+// 反動を大きくしすぎると撃った人の腕がちぎれるので、腕の限界(44000)を
+// 大きく下回るよう 180（＝力にして約 1.1 万）に抑えてある
+const BULLET = {speed:2600, hit:800, life:2.5, recoil:180};
+function makeGun(x, y, o={}){
+  const [b] = makeHoldable(x, y, {
+    w:58, h:13, gx:-18, gw:11,
+    density:0.006, color:'#3d4453', rest:0.1, ...o});
+  b.gun = {muzzle:29};
+  return [b];
+}
+function fireGun(g){
+  if(g.dead) return;
+  const dir = g.dirWorld({x:g.flip.x, y:0});             // 反転した銃は逆向きに撃つ
+  const muz = g.toWorld({x:(g.gun.muzzle+6)*g.flip.x, y:0});
+  const v0  = g.velAt(muz);
+  world.bullets.push({x:muz.x, y:muz.y, px:muz.x, py:muz.y, t:0, owner:g.group,
+                      vx:v0.x + dir.x*BULLET.speed, vy:v0.y + dir.y*BULLET.speed});
+  world.flashes.push({x:muz.x, y:muz.y, r:34, t:0});
+  g.applyImpulse(V.mul(dir, -BULLET.recoil), muz);                       // 反動
+  playSfx('shot');
+}
+// S キーで撃てるのは「つかむ」でつかんでいる銃だけ。
+// 人が握っている銃や置いてある銃は、ダブルタップのメニューの「撃つ」から
+function fireGrabbedGun(){
+  const g = grab.body;
+  if(!g || !g.gun || g.dead) return 0;
+  fireGun(g);
+  return 1;
+}
+// 線分がいちばん先に当たるボディを返す
+function raycast(x0, y0, x1, y1, skipGroup){
+  const dx=x1-x0, dy=y1-y0;
+  let best=null, bt=1;
+  for(const b of world.bodies){
+    if(b.dead) continue;
+    if(skipGroup && b.group === skipGroup) continue;
+    if(b.kind === 'circle'){
+      const fx=x0-b.pos.x, fy=y0-b.pos.y;
+      const A=dx*dx+dy*dy, B=2*(fx*dx+fy*dy), C=fx*fx+fy*fy-b.radius*b.radius;
+      const disc=B*B-4*A*C;
+      if(A<1e-12 || disc<0) continue;
+      const sq=Math.sqrt(disc);
+      for(const t of [(-B-sq)/(2*A), (-B+sq)/(2*A)]){
+        if(t>=0 && t<=bt){ bt=t; best=b; break; }
+      }
+    }else{
+      const vs = b.worldVerts();
+      for(let i=0;i<vs.length;i++){
+        const p=vs[i], q=vs[(i+1)%vs.length];
+        const ex=q.x-p.x, ey=q.y-p.y;
+        const den = dx*ey - dy*ex;
+        if(Math.abs(den) < 1e-9) continue;
+        const t = ((p.x-x0)*ey - (p.y-y0)*ex)/den;
+        const u = ((p.x-x0)*dy - (p.y-y0)*dx)/den;
+        if(t>=0 && t<=bt && u>=0 && u<=1){ bt=t; best=b; }
+      }
+    }
+  }
+  return best ? {body:best, x:x0+dx*bt, y:y0+dy*bt} : null;
+}
+function updateBullets(dt){
+  const W=arena.w, H=arena.h;
+  for(let i=world.bullets.length-1;i>=0;i--){
+    const b = world.bullets[i];
+    b.px=b.x; b.py=b.y;
+    b.vy += world.gravity*dt;
+    b.x += b.vx*dt; b.y += b.vy*dt; b.t += dt;
+    const hit = raycast(b.px, b.py, b.x, b.y, b.owner);
+    if(hit){
+      if(!hit.body.isStatic){
+        const dir = V.norm({x:b.vx, y:b.vy});
+        hit.body.applyImpulse(V.mul(dir, BULLET.hit), hit);
+      }
+      world.flashes.push({x:hit.x, y:hit.y, r:20, t:0});
+      world.bullets.splice(i,1);
+      continue;
+    }
+    if(b.t>BULLET.life || b.x<-900 || b.x>W+900 || b.y>H+900 || b.y<-4000)
+      world.bullets.splice(i,1);
+  }
+}
+
+// テーブル：天板＋脚2本（脚は強くぶつけると折れる）
+function makeTable(x, y, o={}){
+  const g = world.groupSeq++;
+  const P = partFactory(x, y, g);
+  const col = o.color || '#8a6136';
+  const FIX = {angK:70, angS:1.0, breakForce:BREAK.furni, tag:'furni'};
+  const top = P.box(0,-30,132,11,{color:col});
+  const lL  = P.box(-52,0,11,50,{color:'#6f4e2b'});
+  const lR  = P.box(52,0,11,50,{color:'#6f4e2b'});
+  P.join(top, lL, -52,-26, FIX);
+  P.join(top, lR,  52,-26, FIX);
+  return setFuel([top,lL,lR], FUEL.wood);
+}
+// 椅子：座面＋背もたれ＋脚2本
+function makeChair(x, y, o={}){
+  const g = world.groupSeq++;
+  const P = partFactory(x, y, g);
+  const col = o.color || '#b5793c';
+  const FIX = {angK:70, angS:1.0, breakForce:BREAK.furni, tag:'furni'};
+  const seat = P.box(0,-16,52,9,{color:col});
+  const back = P.box(-22,-42,9,44,{color:col});
+  const lL   = P.box(-20,4,9,32,{color:'#8d5c2b'});
+  const lR   = P.box(20,4,9,32,{color:'#8d5c2b'});
+  P.join(seat, back, -22,-19, FIX);
+  P.join(seat, lL,  -20,-13, FIX);
+  P.join(seat, lR,   20,-13, FIX);
+  return setFuel([seat,back,lL,lR], FUEL.wood);
+}
+/* レンガを積んだ壁。接着の強さ・重さ・大きさを変えて「脆い壁」と「硬い壁」を
+   作り分ける。落下の衝撃で自壊しないよう、どちらも地面から積む（クリックした
+   高さは使わない）                                                          */
+function makeBrickWall(x, o){
+  const {cols, rows, bw, bh, density, force, tag, colors, fuel, atY} = o;
+  const gap = 2;
+  const g = world.groupSeq++;
+  const BOND = {angK:70, angS:1.0, breakForce:force, tag};
+  const grid = [], out = [];
+  // atY があればその高さを壁の中心にする（地面にめり込まないよう下限あり）
+  const floorY = groundY() - bh/2;
+  const baseY = atY === undefined ? floorY
+              : Math.min(floorY, atY + (rows-1)/2*(bh+gap));
+  for(let r=0;r<rows;r++){
+    grid[r]=[];
+    for(let c=0;c<cols;c++){
+      const bx = x + (c-(cols-1)/2)*(bw+gap);
+      const by = baseY - r*(bh+gap);
+      const b = addBody(new Body({kind:'poly', x:bx, y:by, verts:rectVerts(bw,bh),
+        group:g, rest:0.05, fric:0.7, density,
+        color: (r+c)%2 ? colors[0] : colors[1]}));
+      if(fuel) b.fuel = fuel;
+      grid[r][c]=b; out.push(b);
+      if(c>0) world.joints.push(new Joint(grid[r][c-1], b, {x:bx-(bw+gap)/2, y:by}, BOND));
+      if(r>0) world.joints.push(new Joint(grid[r-1][c], b, {x:bx, y:by+(bh+gap)/2}, BOND));
+    }
+  }
+  return out;
+}
+// 脆い壁：レンガを弱い接着で組んだ壁。ぶつけるとバラバラに砕ける
+function makeBrittleWall(x, y, o={}){
+  return makeBrickWall(x, {cols:4, rows:7, bw:30, bh:20, density:0.0026,
+    force:BREAK.brittle, tag:'brittle', colors:['#a2544a','#8e4a41'],
+    fuel:FUEL.brick, ...o});
+}
+// 硬い壁：石を厚く積んだ壁。玉や人がぶつかったくらいでは崩れず、車の突進・
+// 鉄の棒の一撃・爆発のような強い衝撃でようやく崩れる（限界は脆い壁の 6 倍）
+function makeHardWall(x, y, o={}){
+  return makeBrickWall(x, {cols:4, rows:6, bw:38, bh:24, density:0.006,
+    force:BREAK.hard, tag:'hard', colors:['#7c8594','#666e7c'], ...o});
+}
+// とても硬い壁：硬い壁と同じ大きさ・重さで、接着の限界を硬い壁の 10 倍にした壁。
+// 車の突進や爆発でもまず崩れない（見分けやすいよう暗い色にしている）。
+// 他の壁と違い地面からではなく、クリックした位置（カーソル）を中心に建つ
+function makeUltraWall(x, y, o={}){
+  return makeBrickWall(x, {cols:4, rows:6, bw:38, bh:24, density:0.006, atY:y,
+    force:BREAK.ultra, tag:'ultra', colors:['#3e4552','#2f3540'], ...o});
+}
+
+// キックスクーター（後輪がモーター駆動）
+function makeScooter(x, y, o={}){
+  const g = world.groupSeq++;
+  const P = partFactory(x, y, g);
+  const col = o.color||'#f5a623';
+  const deck  = P.box(0,0,58,8,{color:col});
+  const stem  = P.box(26,-24,7,46,{color:col});
+  const bar   = P.box(26,-46,26,6,{color:'#cfd8e8'});
+  const rear  = P.circle(-24,13,11);
+  const front = P.circle(26,13,11);
+  const veh = {chassis:deck, wheels:[rear], maxOmega:34, torque:26000};
+  world.vehicles.push(veh);
+  P.join(deck, stem, 26, 2, WELD);
+  P.join(stem, bar, 26, -46, WELD);
+  P.join(deck, rear, -24, 13, wheelJoint(veh, rear));
+  P.join(deck, front, 26, 13, wheelJoint(veh, front));
+  return [deck, stem, bar, rear, front];
+}
+
+// 車（前後輪ともモーター駆動）
+function makeCar(x, y, o={}){
+  const g = world.groupSeq++;
+  const P = partFactory(x, y, g);
+  const col = o.color||PALETTE[(Math.random()*PALETTE.length)|0];
+  const body = P.box(0,0,74,20,{color:col});
+  const roof = P.box(-4,-17,40,16,{color:col});
+  const wl   = P.circle(-24,14,13);
+  const wr   = P.circle(24,14,13);
+  const veh = {chassis:body, wheels:[wl,wr], maxOmega:30, torque:40000};
+  world.vehicles.push(veh);
+  P.join(body, roof, -4, -9, WELD);
+  P.join(body, wl, -24, 14, wheelJoint(veh, wl));
+  P.join(body, wr, 24, 14, wheelJoint(veh, wr));
+  return [body, roof, wl, wr];
+}
+
+// 鎖（クリック位置に固定ピンを打ってぶら下げる）
+function makeChain(x, y, links=10){
+  const g = world.groupSeq++;
+  const pin = addBody(new Body({kind:'poly', x, y, verts:rectVerts(12,12),
+                                isStatic:true, color:'#5a6478', group:g}));
+  const out=[pin];
+  let prev = pin, prevY = y;
+  for(let i=0;i<links;i++){
+    const link = addBody(new Body({kind:'poly', x, y:y+9+i*18, verts:rectVerts(7,18),
+                                   group:g, rest:0.05, fric:0.5, color:'#aab3c5'}));
+    world.joints.push(new Joint(prev, link, {x, y:prevY}, {breakForce:BREAK.chain, tag:'chain'}));
+    prev = link; prevY = y + 18*(i+1);
+    out.push(link);
+  }
+  return out;
+}
+
+/* ------------------------------ 爆弾 ------------------------------------
+   置くと導火線が燃え、時間が来ると爆発する。強い衝撃を受けたときも爆発。
+   爆風は距離に応じて弱まり、近い関節はちぎれる（人や車はバラバラになる）。
+   時限をやめたいときは fuse を Infinity にすれば衝撃だけで爆発するようになる。
+   ----------------------------------------------------------------------- */
+const BOMB = {
+  fuse   : 3.5,      // 導火線の長さ（秒）
+  arm    : 0.25,     // 置いた直後は衝撃で爆発しない猶予（秒）
+  hitSpd : 1300,     // この速さ(px/秒)でぶつかると即爆発。置いて落ちるくらい
+                     //（300px 落下で 735px/秒）では爆発しない
+  radius : 270,      // 爆風が届く距離
+  power  : 1500,     // 爆心での速度変化（px/秒）
+  tear   : 0.45,     // 爆風の強さがこれ以上の所は関節がちぎれる
+  chain  : 0.12,     // 巻き込まれた爆弾が誘爆するまでの間（秒）
+};
+const FLASH_LIFE = 0.45;   // 爆風の表示が消えるまで（秒）
+function makeBomb(x, y, o={}){
+  const b = addBody(new Body({kind:'circle', x, y, radius:15,
+    rest:0.25, fric:0.7, density:0.005, color:'#2a3040'}));
+  b.bomb = {at: world.time + (o.fuse ?? BOMB.fuse), armAt: world.time + BOMB.arm};
+  world.bombs.push(b);
+  return [b];
+}
+function explode(b){
+  if(b.dead) return;
+  const c = {x:b.pos.x, y:b.pos.y};
+  world.flashes.push({x:c.x, y:c.y, r:BOMB.radius, t:0});
+  removeBody(b);
+  // (1) 周りを吹き飛ばす（爆心ほど強い）
+  for(const o of world.bodies){
+    if(o.isStatic || o.dead) continue;
+    const d = V.sub(o.pos, c), dist = V.len(d);
+    if(dist > BOMB.radius) continue;
+    const k = 1 - dist/BOMB.radius;
+    const n = dist > 1e-6 ? V.mul(d, 1/dist) : {x:0, y:-1};
+    // 爆心に近い側を押すので、飛びながら回る
+    const at = V.add(o.pos, V.mul(n, -Math.min(o.bound, dist)*0.6));
+    o.applyImpulse(V.mul(n, o.mass*BOMB.power*k*k), at);
+    if(o.bomb) o.bomb.at = Math.min(o.bomb.at, world.time + BOMB.chain);   // 誘爆
+  }
+  // (2) 近くの関節をちぎる
+  for(let i=world.joints.length-1;i>=0;i--){
+    const j = world.joints[i];
+    if(j.breakForce === Infinity) continue;
+    const p = j.a.toWorld(j.localA);
+    if(1 - Math.hypot(p.x-c.x, p.y-c.y)/BOMB.radius > BOMB.tear){
+      world.joints.splice(i,1);
+      if(j.onBreak) j.onBreak(j);
+    }
+  }
+}
+function updateBombs(dt){
+  for(let i=world.bombs.length-1;i>=0;i--){
+    const b = world.bombs[i];
+    if(b.dead){ world.bombs.splice(i,1); continue; }
+    if(world.time >= b.bomb.at){ explode(b); continue; }
+    if(world.time < b.bomb.armAt) continue;
+    // ぶつかった瞬間の相対速度で「強くぶつかった」を判定する
+    for(const m of world.manifolds){
+      if(m.a !== b && m.b !== b) continue;
+      if(m.rel0 > BOMB.hitSpd){ explode(b); break; }
+    }
+  }
+}
+
+const COMPOSITES = {person:makePerson, scooter:makeScooter, car:makeCar, bomb:makeBomb,
+                    sword:makeSword, gun:makeGun, glue:makeGlue, sand:makeSand,
+                    chain:makeChain, stick:makeStick, iron:makeIronRod,
+                    table:makeTable, chair:makeChair,
+                    wall:makeBrittleWall, hardwall:makeHardWall,
+                    ultrawall:makeUltraWall};
+
+/* ------------------------------- 音 --------------------------------------
+   同じ音が重なって鳴らせるよう、1 音につき数個の再生用を用意して順番に使う。
+   ぶつかる音は 1 ステップに何十回も起きうるので、最短の間隔を決めて間引き、
+   音量は勢いに応じて変える。ブラウザは最初の操作までは音を鳴らせないので、
+   最初のクリックで鳴らせる状態にしておく。
+   -------------------------------------------------------------------------- */
+const SFX = {
+  land: {file:'ジャンプの着地.mp3', gap:80,  vol:0.55},  // 地面・壁に当たった
+  hit : {file:'打撃2.mp3',          gap:70,  vol:0.5 },  // 物どうしがぶつかった
+  cut : {file:'剣で斬る2.mp3',      gap:110, vol:0.9 },  // 剣で切った
+  shot: {file:'拳銃を撃つ.mp3',     gap:60,  vol:0.7 },  // 銃を撃った
+  fire: {file:'手持ち花火2.mp3',    gap:350, vol:0.55},  // 火がついた
+};
+const audio = {on:true, ready:false};
+function initAudio(){
+  if(audio.ready) return;
+  audio.ready = true;
+  try{
+    for(const s of Object.values(SFX)){
+      s.pool = []; s.i = 0; s.last = 0;
+      for(let k=0;k<4;k++){
+        const a = new Audio(encodeURI(s.file));
+        a.preload = 'auto'; a.volume = s.vol;
+        s.pool.push(a);
+      }
+    }
+  }catch(e){ audio.on = false; }      // 音が使えない環境でも本体は動かす
+}
+function playSfx(name, loud=1){
+  if(!audio.on || !audio.ready) return;
+  const s = SFX[name]; if(!s) return;
+  const now = performance.now();
+  if(now - s.last < s.gap) return;             // 鳴らしすぎない
+  s.last = now;
+  const a = s.pool[s.i]; s.i = (s.i+1) % s.pool.length;
+  try{
+    a.currentTime = 0;
+    a.volume = clamp(s.vol*loud, 0.05, 1);
+    const p = a.play();
+    if(p && p.catch) p.catch(()=>{});          // ファイルが無い・未許可でも止まらない
+  }catch(e){}
+}
+// ぶつかった音。1 ステップにつき「地面」「物どうし」を最大 1 回ずつ、
+// いちばん強い当たりの勢いで鳴らす（砂粒は数が多すぎるので鳴らさない）
+const HIT_SPEED = 150;        // この速さ(px/秒)以上で当たると音が出る
+function collisionSounds(){
+  if(!audio.on || !audio.ready) return;
+  let land = 0, hit = 0;
+  for(const m of world.manifolds){
+    const a = m.a, b = m.b;
+    if(a.sand || b.sand) continue;
+    let approach = 0;
+    for(const c of m.pts) if(-c.vn0 > approach) approach = -c.vn0;
+    if(approach < HIT_SPEED) continue;
+    if(a.isStatic || b.isStatic){ if(approach > land) land = approach; }
+    else                        { if(approach > hit)  hit  = approach; }
+  }
+  const loud = v => clamp((v - HIT_SPEED)/900, 0.2, 1);
+  if(land) playSfx('land', loud(land));
+  if(hit)  playSfx('hit',  loud(hit));
+}
+
+/* ---------------------------- ビュー / 入力 ----------------------------- */
+const cv  = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const view  = {w:0, h:0, dpr:1};
+const arena = {w:2400, h:1000};   // 世界の広さ（画面より広く、カメラで見回す）
+const cam   = {x:0, y:0, z:1};    // 表示している左上のワールド座標と拡大率
+let camReady = false;
+let borders = [];
+const viewW = ()=> view.w/cam.z;  // 画面に映るワールドの幅・高さ
+const viewH = ()=> view.h/cam.z;
+
+function resize(){
+  const dpr = Math.min(window.devicePixelRatio||1, 2);
+  view.w = cv.clientWidth; view.h = cv.clientHeight; view.dpr = dpr;
+  cv.width  = Math.round(view.w*dpr);
+  cv.height = Math.round(view.h*dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  arena.w = Math.max(view.w*2.2, 2400);
+  arena.h = Math.max(view.h*1.3, 900);
+  buildBorders();
+  if(!camReady){                                  // 初期は下端の中央
+    cam.x = (arena.w-view.w)/2; cam.y = arena.h-view.h; camReady = true;
+  }
+  clampCam();
+}
+// 世界の外側にもこれだけスクロールできる。物が消えるのは左右と下が世界の外
+// 900px・上が 4000px なので、飛んでいった物を追いかけられる広さにしてある
+const CAM_PAD = {x:1200, top:2800, bottom:1200};
+function clampCam(){
+  const mx = Math.max(0, arena.w-viewW()), my = Math.max(0, arena.h-viewH());
+  cam.x = clamp(cam.x, -CAM_PAD.x,   mx+CAM_PAD.x);
+  cam.y = clamp(cam.y, -CAM_PAD.top, my+CAM_PAD.bottom);
+}
+const viewCX = ()=> cam.x + viewW()*0.5;          // 見えている中央のワールドX
+
+const CEIL = 0;       // 天井の高さ（世界の上端）。物はここから上へ行けない
+
+// アリーナを囲む静的な壁（サイズ変更時に作り直す）
+function buildBorders(){
+  world.bodies = world.bodies.filter(b=>!borders.includes(b));
+  const T=140, W=arena.w, H=arena.h;
+  borders = [
+    makeWall(W/2, H+T/2-26, W+T*2, T),      // 床
+    makeWall(-T/2, H/2-400, T, H*2),        // 左
+    makeWall(W+T/2, H/2-400, T, H*2),       // 右
+    makeWall(W/2, CEIL-T/2, W+T*2, T),      // 天井
+  ];
+  borders.forEach(b=>world.bodies.unshift(b));
+}
+
+// パラメータは固定値（パネルからは調整しない）
+const ui = {
+  tool:'place', shape:'box', size:26,
+  rest:0.2, fric:0.45,
+  flipX:false, flipY:false,     // 置くときに鏡写しにするか
+  eraseR:18,                    // 「消す」の半径（px・ワールド座標）
+  glueR:30,                     // 「くっつける」の半径
+  glueSuper:false,              // スーパー糊（絶対に剥がれない）で貼るか
+  glueWeld:true,                // true=溶接（向きも固定）/ false=ちょうつがい
+  paused:false, stepOnce:false,
+};
+const ERASE_R = {min:6, max:220, def:18};
+const GLUE_R  = {min:8, max:200, def:30};
+// ワールド座標
+const mouse = {x:0, y:0, down:false, button:0, inside:false};
+const grab  = {body:null, local:{x:0,y:0}, accX:0, accY:0};
+const wallDraw = {active:false, x0:0, y0:0};
+const pan   = {active:false, sx:0, sy:0, cx:0, cy:0};
+let lastSpawn = 0;
+
+function screenPos(e){
+  const r = cv.getBoundingClientRect();
+  return {x:e.clientX-r.left, y:e.clientY-r.top};
+}
+const toWorld = s => ({x:cam.x + s.x/cam.z, y:cam.y + s.y/cam.z});
+function pointerPos(e){                       // 画面座標 → ワールド座標
+  return toWorld(screenPos(e));
+}
+// その場所にある物を拾う。固定した物も対象（メニューから解除できるように）
+function bodyAt(p){
+  for(let i=world.bodies.length-1;i>=0;i--){
+    const b=world.bodies[i];
+    if(borders.includes(b)) continue;
+    if(b.isStatic && !b.frozen) continue;
+    if(b.contains(p)) return b;
+  }
+  return null;
+}
+/* なぞった丸（筆）に入っている物どうしを、その場でくっつける（糊の塊は出ない）。
+   ぶつかっている接触点だけを見ると、人・車・テーブルのような組み立て物は
+   すこしの隙間で繋げられなくなるので、「筆が届いた物」を相手にする。
+   同じ物の部品どうしも繋げられる（人形の関節を固めるなど）。すでに関節で
+   繋がっている所は二重にしない。
+   強くぶつければ剥がれ、剣で切れば切れるのは糊の塊と同じ。
+   壁や床（動かない物）は、狙って触れたときだけ相手になる（置いただけの物が
+   何でも床に貼り付いてしまわないように）                                   */
+const jointedPair = (a,b)=> world.joints.some(j=>(j.a===a&&j.b===b)||(j.a===b&&j.b===a));
+const pairJoint   = (a,b)=> world.joints.find(j=>(j.a===a&&j.b===b)||(j.a===b&&j.b===a));
+const GLUE_TOOL = {max:4, wall:3};   // 一度に繋ぐ数 / 動かない物に届く距離(px)
+
+// 物の表面のうち、点 p にいちばん近い所（中に入っていれば p 自身）
+function nearestOn(b, p){
+  if(b.kind === 'circle'){
+    const d = V.sub(p, b.pos), l = V.len(d);
+    return l <= b.radius ? {x:p.x, y:p.y} : V.add(b.pos, V.mul(d, b.radius/(l||1)));
+  }
+  if(b.contains(p)) return {x:p.x, y:p.y};
+  const vs = b.worldVerts();
+  let best = vs[0], bd = Infinity;
+  for(let i=0;i<vs.length;i++){
+    const q1 = vs[i], q2 = vs[(i+1)%vs.length];
+    const ex = q2.x-q1.x, ey = q2.y-q1.y;
+    const l2 = ex*ex + ey*ey;
+    const t  = l2 ? clamp(((p.x-q1.x)*ex + (p.y-q1.y)*ey)/l2, 0, 1) : 0;
+    const c  = {x:q1.x+ex*t, y:q1.y+ey*t};
+    const d  = Math.hypot(p.x-c.x, p.y-c.y);
+    if(d < bd){ bd = d; best = c; }
+  }
+  return best;
+}
+function glueAt(p, r){
+  const near = [];
+  for(const b of world.bodies){
+    if(b.dead) continue;
+    const q = nearestOn(b, p);
+    const d = Math.hypot(q.x-p.x, q.y-p.y);
+    if(d <= (b.isStatic && !b.frozen ? GLUE_TOOL.wall : r)) near.push({b, q, d});
+  }
+  near.sort((s,t)=>s.d - t.d);                 // カーソルに近い物から
+  near.length = Math.min(near.length, GLUE_TOOL.max);
+
+  // スーパー糊は breakForce を無限大にするので、衝撃でも爆風でも剣でも外れない。
+  // 剥がせるのはメニューの「接着を剥がす」だけ
+  const sup  = ui.glueSuper;
+  const opt  = {angK: ui.glueWeld ? 70 : 0, angS:1.0,
+                breakForce: sup ? Infinity : BREAK.glue,
+                tag: sup ? 'super' : 'glued'};
+  let made = 0;
+  for(let i=0;i<near.length;i++){
+    for(let k=i+1;k<near.length;k++){
+      const A = near[i], B = near[k];
+      if(A.b.isStatic && B.b.isStatic) continue;
+      const ex = pairJoint(A.b, B.b);
+      if(ex){
+        // すでに繋がっている所は増やさない。ただし普通の糊の上から
+        // スーパー糊を塗った時だけは、その場で貼り替える
+        if(sup && ex.tag === 'glued'){
+          ex.tag = 'super'; ex.breakForce = Infinity;
+          ex.angK = opt.angK; ex.onBreak = null;
+          made++;
+        }
+        continue;
+      }
+      world.joints.push(new Joint(A.b, B.b,
+        {x:(A.q.x+B.q.x)/2, y:(A.q.y+B.q.y)/2}, opt));
+      made++;
+    }
+  }
+  return made;
+}
+// くっつきを剥がす（ツールで貼った物どうしの接着。メニューから使う）
+function unglue(bodies){
+  const set = new Set(bodies);
+  const before = world.joints.length;
+  world.joints = world.joints.filter(j=>
+    !((j.tag==='glued' || j.tag==='super') && (set.has(j.a) || set.has(j.b))));
+  return before - world.joints.length;
+}
+const isGlueTagged = bodies => {
+  const set = new Set(bodies);
+  return world.joints.some(j=>(j.tag==='glued' || j.tag==='super') &&
+                              (set.has(j.a) || set.has(j.b)));
+};
+// その場所の物に火をつける。ふつうの火は燃える物だけ、青い炎は何でも燃やす
+// （青い炎は「壁」ツールで作った動かない壁も対象。世界の枠だけは燃えない）
+function bodyAtAny(p){
+  for(let i=world.bodies.length-1;i>=0;i--){
+    const b = world.bodies[i];
+    if(borders.includes(b)) continue;
+    if(b.contains(p)) return b;
+  }
+  return null;
+}
+function igniteAt(p, blue){
+  const b = blue ? bodyAtAny(p) : bodyAt(p);
+  return b ? igniteBody(b, blue) : false;
+}
+function eraseAt(p, r=0){
+  for(let i=world.bodies.length-1;i>=0;i--){
+    const b=world.bodies[i];
+    if(borders.includes(b)) continue;
+    const hit = b.contains(p) ||
+      (r>0 && Math.hypot(b.pos.x-p.x, b.pos.y-p.y) < r + b.bound*0.35);
+    if(hit){
+      removeBody(b);
+      if(!r) break;
+    }
+  }
+}
+// そのボディが属する人（いなければ null）。持っている棒も持ち主と同じ group
+function personOf(b){
+  if(!b || !b.group) return null;
+  for(const p of world.people) if(p.group === b.group) return p;
+  return null;
+}
+// 複合オブジェクト（人・車など、同じ group の部品）をひとまとまりとして扱う
+function groupBodies(b){
+  return b.group ? world.bodies.filter(x=>x.group===b.group) : [b];
+}
+function jointsOf(bodies){
+  const set = new Set(bodies);
+  return world.joints.filter(j=>set.has(j.a) && set.has(j.b));
+}
+const objKey = b => b.group ? 'g'+b.group : 'b'+b.id;
+
+// 同じオブジェクトを、短い間隔・近い位置で 2 回叩いたか
+const DOUBLE_MS = 340, DOUBLE_DIST = 30;      // 画面座標での判定
+const lastTap = {t:0, x:0, y:0, key:null};
+function isDoubleTap(s, body){
+  const now = performance.now(), key = body ? objKey(body) : null;
+  const hit = key && key === lastTap.key &&
+              now - lastTap.t < DOUBLE_MS &&
+              Math.hypot(s.x-lastTap.x, s.y-lastTap.y) < DOUBLE_DIST;
+  lastTap.t = now; lastTap.x = s.x; lastTap.y = s.y;
+  lastTap.key = hit ? null : key;             // 3 連打で 2 回開かないように
+  return hit;
+}
+
+/* -------------- ダブルタップのメニューから行う操作 ---------------------- */
+// 固定（動かなくする）／解除。オブジェクト全体にかける
+function setFrozen(bodies, on){
+  for(const b of bodies){
+    if(borders.includes(b)) continue;
+    if(b.isStatic && !b.frozen) continue;     // 鎖の留め具など、元から動かない物は触らない
+    b.frozen = on;
+    b.setStatic(on);
+  }
+  if(grab.body && grab.body.isStatic) grab.body = null;
+}
+// 向きだけ固定（位置は自由に動くが回らない）
+function setAngLocked(bodies, on){
+  for(const b of bodies){
+    if(borders.includes(b)) continue;
+    b.setAngLock(on);
+  }
+}
+// パーツごとにバラバラにする（つないでいる関節を全部外す）
+function detach(bodies){
+  const set = new Set(bodies);
+  world.joints   = world.joints.filter(j=>!(set.has(j.a) && set.has(j.b)));
+  world.vehicles = world.vehicles.filter(v=>!set.has(v.chassis));
+  const p = personOf(bodies[0]);
+  if(p){ p.broken = true; p.standing = false; }   // 分断された体は立てない
+  for(const b of bodies) if(b.stick && b.stick.joint) releaseStick(b);
+}
+
+/* --------------------------- 反転（鏡写し）------------------------------
+   オブジェクトを、それ自身の中心を軸にして鏡写しにする。形（頂点）・向き・
+   速度・関節の取り付け位置と基準角までまとめて移すので、人や車のような
+   組み立て物もそのまま裏返る。
+   1軸ずつ処理するのが要点：上下左右を同時に鏡写しにすると 180度回転と
+   同じになり、頂点の巻き方が戻らず法線が内向きになってしまう。
+   ------------------------------------------------------------------------ */
+function mirrorBody(b, sx, sy, c){
+  b.pos.x = c.x + (b.pos.x-c.x)*sx;
+  b.pos.y = c.y + (b.pos.y-c.y)*sy;
+  b.vel.x *= sx; b.vel.y *= sy;
+  b.angle = -b.angle; b.angVel = -b.angVel;
+  if(b.verts){
+    for(const v of b.verts){ v.x*=sx; v.y*=sy; }
+    b.verts.reverse();                       // 裏返って逆回りになった巻き方を戻す
+    b.normals = polyNormals(b.verts);
+  }
+  if(b.home) b.home = {x:b.home.x*sx, y:b.home.y*sy};   // 立ち姿勢の組み直し用
+  b.flip = {x:b.flip.x*sx, y:b.flip.y*sy};
+  b.syncRot();
+}
+// 1軸だけの鏡写し（sx,sy はどちらか一方が -1）
+function mirrorAxis(list, sx, sy){
+  let x0=Infinity, y0=Infinity, x1=-Infinity, y1=-Infinity;
+  for(const b of list){
+    x0=Math.min(x0, b.pos.x-b.bound); x1=Math.max(x1, b.pos.x+b.bound);
+    y0=Math.min(y0, b.pos.y-b.bound); y1=Math.max(y1, b.pos.y+b.bound);
+  }
+  const c = {x:(x0+x1)/2, y:(y0+y1)/2};      // 元の範囲からはみ出さないよう中心で折り返す
+  for(const b of list) mirrorBody(b, sx, sy, c);
+
+  for(const j of jointsOf(list)){            // 関節：取り付け位置と基準の角度
+    j.localA = {x:j.localA.x*sx, y:j.localA.y*sy};
+    j.localB = {x:j.localB.x*sx, y:j.localB.y*sy};
+    j.refAngle = -j.refAngle;
+    if(j.poseRef !== undefined) j.poseRef = -j.poseRef;
+  }
+  const set = new Set(list);
+  for(const p of world.people){              // 人：手の位置とポーズの左右
+    if(!set.has(p.hip)) continue;
+    for(const h of p.hands) h.local = {x:h.local.x*sx, y:h.local.y*sy};
+    if(sx < 0) for(const e of p.poseJoints) e.side = -e.side;
+  }
+  if(grab.body && set.has(grab.body))        // つかんでいる点も一緒に移す
+    grab.local = {x:grab.local.x*sx, y:grab.local.y*sy};
+}
+// sx / sy に -1 を渡した軸だけ反転する
+function mirrorBodies(bodies, sx=1, sy=1){
+  const list = bodies.filter(b=>b && !b.dead && !borders.includes(b));
+  if(!list.length) return;
+  if(sx < 0) mirrorAxis(list, -1,  1);
+  if(sy < 0) mirrorAxis(list,  1, -1);
+}
+
+function spawnAt(p){
+  let made;
+  if(isPart(ui.shape))            made = placePart(+ui.shape.slice(5), p.x, p.y);
+  else if(COMPOSITES[ui.shape])   made = COMPOSITES[ui.shape](p.x, p.y);
+  else made = [addBody(makeShape(ui.shape, p.x, p.y, ui.size, {angle:(Math.random()-0.5)*0.6}))];
+  // 「置くときの向き」が反転指定なら、置いた直後に鏡写しにする
+  if(made && (ui.flipX || ui.flipY)) mirrorBodies(made, ui.flipX?-1:1, ui.flipY?-1:1);
+}
+
+cv.addEventListener('contextmenu', e=>e.preventDefault());
+cv.addEventListener('pointerdown', e=>{
+  cv.setPointerCapture(e.pointerId);
+  const s = screenPos(e), p = toWorld(s);
+  mouse.x=p.x; mouse.y=p.y; mouse.down=true; mouse.button=e.button; mouse.inside=true;
+  if(objMenu.target) closeMenu();                  // 別の場所を触ったらメニューを閉じる
+
+  if(e.button===2){ eraseAt(p); return; }          // 右クリックは常に削除
+
+  // 中ボタン、または「つかむ」で何も無い所 → カメラ移動
+  if(e.button===1 || (ui.tool==='grab' && !bodyAt(p))){
+    e.preventDefault();
+    pan.active=true; pan.sx=s.x; pan.sy=s.y; pan.cx=cam.x; pan.cy=cam.y;
+    cv.style.cursor='grabbing';
+    return;
+  }
+
+  if(ui.tool==='place'){ spawnAt(p); lastSpawn=performance.now(); }
+  else if(ui.tool==='grab'){
+    const b = bodyAt(p);
+    if(!b) return;
+    // ダブルクリック → メニュー（このタップではつかまない）
+    if(isDoubleTap(s, b)){ openMenu(b); return; }
+    if(!b.isStatic){ grab.body=b; grab.local=b.toLocal(p); }
+  }
+  else if(ui.tool==='wall'){ wallDraw.active=true; wallDraw.x0=p.x; wallDraw.y0=p.y; }
+  else if(ui.tool==='erase'){ eraseAt(p, ui.eraseR); }
+  else if(ui.tool==='fire'){ igniteAt(p); }
+  else if(ui.tool==='blue'){ igniteAt(p, true); }
+  else if(ui.tool==='glue'){ glueAt(p, ui.glueR); }
+});
+cv.addEventListener('pointermove', e=>{
+  const s = screenPos(e);
+  if(pan.active){                                   // カメラをドラッグで移動
+    cam.x = pan.cx - (s.x-pan.sx)/cam.z;
+    cam.y = pan.cy - (s.y-pan.sy)/cam.z;
+    clampCam();
+    const w = toWorld(s);
+    mouse.x=w.x; mouse.y=w.y;
+    return;
+  }
+  const w = toWorld(s);
+  mouse.x=w.x; mouse.y=w.y; mouse.inside=true;
+  if(!mouse.down) return;
+  if(mouse.button===2){ eraseAt(w); return; }
+  if(ui.tool==='place'){
+    // 人・乗り物はドラッグ連射しない（部品数が多いため）
+    const gap = ui.shape==='sand' ? 45                       // 砂は流れるように撒く
+              : (COMPOSITES[ui.shape] || isPart(ui.shape)) ? 400 : 70;
+    const now = performance.now();
+    if(now-lastSpawn > gap){ spawnAt(w); lastSpawn=now; }
+  }else if(ui.tool==='erase'){
+    eraseAt(w, ui.eraseR);
+  }else if(ui.tool==='fire'){
+    igniteAt(w);                       // なぞった物に次々と火をつける
+  }else if(ui.tool==='blue'){
+    igniteAt(w, true);
+  }else if(ui.tool==='glue'){
+    glueAt(w, ui.glueR);               // なぞった所を次々とくっつける
+  }
+});
+function endPointer(){
+  if(pan.active){
+    pan.active=false;
+    cv.style.cursor = ui.tool==='grab' ? 'grab' : 'crosshair';
+  }
+  if(wallDraw.active){
+    const w = Math.abs(mouse.x-wallDraw.x0), h = Math.abs(mouse.y-wallDraw.y0);
+    if(w>6 && h>6){
+      addBody(makeWall((mouse.x+wallDraw.x0)/2, (mouse.y+wallDraw.y0)/2,
+                       Math.max(w,8), Math.max(h,8)));
+    }
+    wallDraw.active=false;
+  }
+  grab.body=null; mouse.down=false;
+}
+// ホイールで拡大縮小（カーソル位置を中心に）
+cv.addEventListener('wheel', e=>{
+  e.preventDefault();
+  const s = screenPos(e);
+  const before = toWorld(s);
+  const k = e.deltaY < 0 ? 1.12 : 1/1.12;
+  cam.z = clamp(cam.z*k, 0.35, 3);
+  cam.x = before.x - s.x/cam.z;          // カーソル下のワールド座標を固定
+  cam.y = before.y - s.y/cam.z;
+  clampCam();
+  const w = toWorld(s);
+  mouse.x=w.x; mouse.y=w.y;
+}, {passive:false});
+cv.addEventListener('pointerup', endPointer);
+cv.addEventListener('pointercancel', endPointer);
+cv.addEventListener('pointerleave', ()=>{ mouse.inside=false; });
+
+// つかんだ点をマウスへ追従させるソフト拘束（点拘束を 2x2 で解く）
+// 目標速度は「この 1 ステップでカーソルに届く速さ」。ここにポインターの
+// 移動速度を足すと 1 フレーム分（例：900px/s なら 15px）行き過ぎたまま
+// 進むので足さない。加速度には上限があるので、掴んで振り回しても関節は
+// 壊れない（上限は質量に比例＝重い物も同じ操作感）
+const MOUSE_ACC = 48000;
+function solveMouseJoint(dt){
+  const b = grab.body;
+  if(!b || b.isStatic) return;
+  const p  = b.toWorld(grab.local);
+  const rx = p.x-b.pos.x, ry = p.y-b.pos.y;
+  const err = V.sub(mouse, p);
+  let target = V.mul(err, 1/dt);              // この 1 ステップで届く速さを狙う
+  const ts = V.len(target);
+  if(ts > 5200) target = V.mul(target, 5200/ts);
+  const vp = b.velAt(p);
+  const dv = {x:(target.x-vp.x)*0.25, y:(target.y-vp.y)*0.25};
+
+  const im=b.invMass, ii=b.invInertia;
+  const k11 = im + ii*ry*ry, k12 = -ii*rx*ry, k22 = im + ii*rx*rx;
+  const det = k11*k22 - k12*k12;
+  if(Math.abs(det) < 1e-12) return;
+  const inv = 1/det;
+  const J = { x: inv*( k22*dv.x - k12*dv.y),
+              y: inv*(-k12*dv.x + k11*dv.y) };
+
+  // このステップの合計力積を上限で切る（質量に比例）
+  const max = (b.mass + 0.5)*MOUSE_ACC*dt;
+  let nx = grab.accX + J.x, ny = grab.accY + J.y;
+  const len = Math.hypot(nx, ny);
+  if(len > max){ const k = max/len; nx*=k; ny*=k; }
+  const ix = nx - grab.accX, iy = ny - grab.accY;
+  grab.accX = nx; grab.accY = ny;
+  b.applyImpulse({x:ix, y:iy}, p);
+}
+
+/* ------------------------------ 描画 ----------------------------------- */
+function drawGrid(){
+  const x0=cam.x, y0=cam.y, W=viewW(), H=viewH();
+  const g = ctx.createLinearGradient(0,y0,0,y0+H);
+  g.addColorStop(0,'#121724'); g.addColorStop(1,'#0a0d14');
+  ctx.fillStyle=g; ctx.fillRect(x0,y0,W,H);
+
+  const st = cam.z<0.5 ? 192 : cam.z<0.8 ? 96 : 48;   // 縮小時は間隔を広げる
+  const sx=Math.floor(x0/st)*st, sy=Math.floor(y0/st)*st;
+  ctx.strokeStyle='rgba(255,255,255,.035)'; ctx.lineWidth=1/cam.z;
+  ctx.beginPath();
+  for(let x=sx;x<x0+W+st;x+=st){ ctx.moveTo(x+.5,y0); ctx.lineTo(x+.5,y0+H); }
+  for(let y=sy;y<y0+H+st;y+=st){ ctx.moveTo(x0,y+.5); ctx.lineTo(x0+W,y+.5); }
+  ctx.stroke();
+}
+function drawBody(b){
+  ctx.save();
+  ctx.lineJoin='round';
+  if(b.kind==='circle'){
+    ctx.beginPath();
+    ctx.arc(b.pos.x, b.pos.y, b.radius, 0, Math.PI*2);
+  }else{
+    const vs = b.worldVerts();
+    ctx.beginPath();
+    ctx.moveTo(vs[0].x, vs[0].y);
+    for(let i=1;i<vs.length;i++) ctx.lineTo(vs[i].x, vs[i].y);
+    ctx.closePath();
+  }
+  if(b.isStatic && !b.frozen){          // 壁など、もともと動かない物
+    ctx.fillStyle = '#333b49';
+    ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,.14)'; ctx.lineWidth=1.5; ctx.stroke();
+  }else{
+    ctx.fillStyle = b.color;
+    ctx.fill();
+    if(b.fire){                          // 燃えるほど黒く焦げていく
+      ctx.fillStyle = 'rgba(26,16,10,'+(0.18+0.66*clamp(b.fire.t/b.fuel,0,1)).toFixed(2)+')';
+      ctx.fill();
+    }
+    ctx.strokeStyle='rgba(0,0,0,.35)'; ctx.lineWidth=1.5; ctx.stroke();
+    // 上方向のハイライト（立体感）
+    ctx.save(); ctx.clip();
+    const gr = ctx.createLinearGradient(0, b.pos.y-b.bound, 0, b.pos.y+b.bound);
+    gr.addColorStop(0,'rgba(255,255,255,.28)');
+    gr.addColorStop(.55,'rgba(255,255,255,0)');
+    gr.addColorStop(1,'rgba(0,0,0,.22)');
+    ctx.fillStyle=gr; ctx.fillRect(b.pos.x-b.bound, b.pos.y-b.bound, b.bound*2, b.bound*2);
+    ctx.restore();
+    // 回転が見えるように印を付ける
+    if(b.kind==='circle'){
+      ctx.beginPath();
+      ctx.moveTo(b.pos.x, b.pos.y);
+      ctx.lineTo(b.pos.x + b.cos*b.radius*0.8, b.pos.y + b.sin*b.radius*0.8);
+      ctx.strokeStyle='rgba(0,0,0,.30)'; ctx.lineWidth=2; ctx.stroke();
+    }
+    // 固定中は水色、向きだけ固定は紫の枠で知らせる
+    if(b.frozen || b.angLock){
+      ctx.strokeStyle = b.frozen ? 'rgba(76,201,240,.95)' : 'rgba(199,125,255,.95)';
+      ctx.lineWidth=2.5; ctx.stroke();
+    }
+  }
+  ctx.restore();
+  if(b.bomb)  drawFuse(b);
+  if(b.sword) drawHilt(b);
+  if(b.gun)   drawGrip(b);
+  if(b.glue)  drawGlueBlob(b);
+  if(b.crate) drawCrate(b);
+  if(b.bouncy) drawShine(b);
+}
+// スーパーボールのつや（見た目だけ）
+function drawShine(b){
+  const r = b.radius;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(b.pos.x - r*0.33, b.pos.y - r*0.36, r*0.27, 0, Math.PI*2);
+  ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fill();
+  ctx.restore();
+}
+// 木の箱：板の継ぎ目と筋交い（見た目だけ）
+function drawCrate(b){
+  const s = b.crate;
+  ctx.save();
+  ctx.translate(b.pos.x, b.pos.y); ctx.rotate(b.angle); ctx.scale(b.flip.x, b.flip.y);
+  ctx.strokeStyle='rgba(66,40,16,.5)'; ctx.lineWidth=Math.max(s*0.055, 1.5);
+  ctx.beginPath();
+  ctx.moveTo(-s/2,-s/6); ctx.lineTo(s/2,-s/6);
+  ctx.moveTo(-s/2, s/6); ctx.lineTo(s/2, s/6);
+  ctx.moveTo(-s/2,-s/2); ctx.lineTo(s/2, s/2);
+  ctx.stroke();
+  ctx.restore();
+}
+// 糊：ぷるっとした縁（くっついた所への粘りは drawGlueLinks で上から描く）
+function drawGlueBlob(b){
+  ctx.save();
+  ctx.beginPath(); ctx.arc(b.pos.x, b.pos.y, b.radius+3.5, 0, Math.PI*2);
+  ctx.fillStyle='rgba(255,210,63,.30)'; ctx.fill();
+  ctx.restore();
+}
+function drawGlueLinks(){
+  ctx.save();
+  ctx.strokeStyle='rgba(255,210,63,.55)'; ctx.lineWidth=5; ctx.lineCap='round';
+  ctx.beginPath();
+  for(const j of world.joints){                 // 糊の塊から相手へ伸びる粘り
+    if(j.tag !== 'glue') continue;
+    const p = j.b.toWorld(j.localB);
+    ctx.moveTo(j.a.pos.x, j.a.pos.y); ctx.lineTo(p.x, p.y);
+  }
+  ctx.stroke();
+  ctx.fillStyle='rgba(255,210,63,.75)';
+  ctx.beginPath();
+  for(const j of world.joints){                 // 道具でくっつけた継ぎ目
+    if(j.tag !== 'glued') continue;
+    const p = j.a.toWorld(j.localA);
+    ctx.moveTo(p.x+4.5, p.y); ctx.arc(p.x, p.y, 4.5, 0, Math.PI*2);
+  }
+  ctx.fill(); ctx.restore();
+}
+// 剣の柄と鍔（見た目だけ。物理は刃の多角形ひとつ）
+function drawHilt(b){
+  ctx.save();
+  ctx.translate(b.pos.x, b.pos.y); ctx.rotate(b.angle); ctx.scale(b.flip.x, b.flip.y);
+  const s = b.sword;                                           // 実際の形に合わせて描く
+  ctx.fillStyle='#6f4e2b'; ctx.fillRect(s.hilt, -5.5, SWORD.hilt, 11);   // 柄
+  ctx.fillStyle='#8b93a6'; ctx.fillRect(s.x0-2, -9, 5, 18);              // 鍔
+  ctx.restore();
+}
+// 銃のグリップ（見た目だけ）
+function drawGrip(b){
+  ctx.save();
+  ctx.translate(b.pos.x, b.pos.y); ctx.rotate(b.angle); ctx.scale(b.flip.x, b.flip.y);
+  ctx.fillStyle='#2b3140';
+  ctx.beginPath();
+  ctx.moveTo(-24,4); ctx.lineTo(-10,4); ctx.lineTo(-14,22); ctx.lineTo(-26,22);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+// 砂粒：数が多いので、色ごとにひとつの塗りにまとめて描く
+// （燃えている粒だけは焦げ具合を出すため、ふつうの描き方に回す）
+function drawSand(){
+  if(!world.sand.length) return;
+  ctx.save();
+  for(const col of SAND_COLORS){
+    let any = false;
+    ctx.beginPath();
+    for(const b of world.sand){
+      if(b.color !== col || b.fire) continue;
+      ctx.moveTo(b.pos.x + b.radius, b.pos.y);
+      ctx.arc(b.pos.x, b.pos.y, b.radius, 0, Math.PI*2);
+      any = true;
+    }
+    if(any){ ctx.fillStyle = col; ctx.fill(); }
+  }
+  ctx.restore();
+}
+// 炎の色（ふつうの火 / 何でも燃やす青い炎）
+const FLAME = {
+  red : {core:'rgba(255,248,214,.95)', mid:'rgba(255,168,44,.72)', out:'rgba(255,74,30,0)',
+         t1:'rgba(255,124,40,.70)',    t2:'rgba(255,206,84,.70)'},
+  blue: {core:'rgba(236,250,255,.97)', mid:'rgba(84,196,255,.72)', out:'rgba(40,86,255,0)',
+         t1:'rgba(56,150,255,.70)',    t2:'rgba(150,226,255,.72)'},
+};
+// ゆらぐ炎ひとつ分（燃えている物と、火をつけるカーソルの両方で使う）
+function drawFlame(x, y, r, seed, blue){
+  const c = blue ? FLAME.blue : FLAME.red;
+  const R = r*(0.78 + 0.22*Math.sin(world.time*17 + seed));
+  const cy = y - R*0.25;
+  const g = ctx.createRadialGradient(x, cy, 0, x, cy, R);
+  g.addColorStop(0,   c.core);
+  g.addColorStop(0.35,c.mid);
+  g.addColorStop(1,   c.out);
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(x, cy, R, 0, Math.PI*2); ctx.fill();
+  for(let i=0;i<2;i++){                    // 上へ伸びる炎の舌
+    const ph = world.time*11 + seed + i*2.3;
+    const ox = Math.sin(ph)*r*0.3;
+    const h  = r*(1.15 + 0.4*Math.sin(ph*1.6));
+    ctx.beginPath();
+    ctx.moveTo(x+ox-r*0.34, y);
+    ctx.quadraticCurveTo(x+ox, y-h, x+ox+r*0.34, y);
+    ctx.fillStyle = i ? c.t2 : c.t1;
+    ctx.fill();
+  }
+}
+function drawFires(){
+  if(!world.fires.length) return;
+  ctx.save();
+  for(const b of world.fires)
+    drawFlame(b.pos.x, b.pos.y, Math.max(b.bound*0.85, 11), b.id, b.fire.blue);
+  ctx.restore();
+}
+// 飛んでいる弾（1 ステップ分の線で描く）
+function drawBullets(){
+  if(!world.bullets.length) return;
+  ctx.save();
+  ctx.strokeStyle='#ffd76a'; ctx.lineWidth=2.5; ctx.lineCap='round';
+  ctx.beginPath();
+  for(const b of world.bullets){ ctx.moveTo(b.px,b.py); ctx.lineTo(b.x,b.y); }
+  ctx.stroke(); ctx.restore();
+}
+// 爆弾：残り時間の輪と、近づくほど速くなる点滅
+function drawFuse(b){
+  const frac = clamp((b.bomb.at - world.time)/BOMB.fuse, 0, 1);
+  const on   = Math.sin(world.time*(2 + (1-frac)*11)*Math.PI*2) > 0;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(b.pos.x, b.pos.y, b.radius*0.5, 0, Math.PI*2);
+  ctx.fillStyle = on ? '#ff5a4f' : '#7b2c27';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(b.pos.x, b.pos.y, b.radius+4, -Math.PI/2, -Math.PI/2 + frac*Math.PI*2);
+  ctx.strokeStyle='rgba(255,150,60,.9)'; ctx.lineWidth=3; ctx.stroke();
+  ctx.restore();
+}
+// 爆風（広がりながら消える光）
+function drawFlashes(){
+  for(const f of world.flashes){
+    const k = clamp(f.t/FLASH_LIFE, 0, 1);
+    const r = f.r*(0.35 + 0.65*k);
+    const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, r);
+    g.addColorStop(0,   'rgba(255,246,216,.95)');
+    g.addColorStop(0.35,'rgba(255,176,46,.75)');
+    g.addColorStop(1,   'rgba(242,84,91,0)');
+    ctx.save();
+    ctx.globalAlpha = 1-k;
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(f.x, f.y, r, 0, Math.PI*2); ctx.fill();
+    ctx.restore();
+  }
+}
+function drawJoints(){
+  if(!world.joints.length) return;
+  ctx.save();
+  ctx.strokeStyle='rgba(0,0,0,.45)'; ctx.lineWidth=2;
+  ctx.beginPath();
+  for(const j of world.joints){
+    if(j.tag === 'super') continue;             // スーパー糊は後から目立つ色で描く
+    const pa = j.a.toWorld(j.localA), pb = j.b.toWorld(j.localB);
+    ctx.moveTo(j.a.pos.x, j.a.pos.y); ctx.lineTo(pa.x, pa.y);
+    ctx.lineTo(pb.x, pb.y);           ctx.lineTo(j.b.pos.x, j.b.pos.y);
+  }
+  ctx.stroke(); ctx.restore();
+}
+// スーパー糊：剥がれない接着なので、光る印で分かるようにする
+function drawSuperGlue(){
+  const list = world.joints.filter(j=>j.tag === 'super');
+  if(!list.length) return;
+  ctx.save();
+  ctx.strokeStyle='rgba(140,240,255,.75)'; ctx.lineWidth=2.5;
+  ctx.beginPath();
+  for(const j of list){
+    ctx.moveTo(j.a.pos.x, j.a.pos.y);
+    ctx.lineTo(j.b.pos.x, j.b.pos.y);
+  }
+  ctx.stroke();
+  for(const j of list){
+    const p = j.a.toWorld(j.localA);
+    ctx.beginPath(); ctx.arc(p.x, p.y, 4.5, 0, Math.PI*2);
+    ctx.fillStyle='rgba(224,252,255,.95)'; ctx.fill();
+    ctx.strokeStyle='rgba(90,190,220,.9)'; ctx.lineWidth=1.2; ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawGhost(){
+  if(!mouse.inside || mouse.down || ui.tool!=='place') return;
+  const s=ui.size, x=mouse.x, y=mouse.y;
+  ctx.save();
+  ctx.strokeStyle='rgba(76,201,240,.55)';
+  ctx.setLineDash([5,4]); ctx.lineWidth=1.5;
+  ctx.beginPath();
+  if(COMPOSITES[ui.shape] || isPart(ui.shape)) ctx.arc(x,y,10,0,Math.PI*2);  // 人・乗り物・部品は目印だけ
+  else{
+    const tmp = makeShape(ui.shape, x, y, s);
+    if(tmp.kind === 'circle') ctx.arc(x, y, tmp.radius, 0, Math.PI*2);       // 玉・スーパーボール
+    else{
+      const fx = ui.flipX?-1:1, fy = ui.flipY?-1:1;     // 置くときの向きを下絵にも反映
+      const vs = tmp.worldVerts().map(v=>({x:x+(v.x-x)*fx, y:y+(v.y-y)*fy}));
+      ctx.moveTo(vs[0].x, vs[0].y);
+      for(let i=1;i<vs.length;i++) ctx.lineTo(vs[i].x, vs[i].y);
+      ctx.closePath();
+    }
+  }
+  ctx.stroke(); ctx.restore();
+}
+function drawWallPreview(){
+  if(!wallDraw.active) return;
+  const x=Math.min(mouse.x,wallDraw.x0), y=Math.min(mouse.y,wallDraw.y0);
+  const w=Math.abs(mouse.x-wallDraw.x0), h=Math.abs(mouse.y-wallDraw.y0);
+  ctx.save();
+  ctx.fillStyle='rgba(123,140,255,.18)';
+  ctx.strokeStyle='rgba(123,140,255,.75)';
+  ctx.setLineDash([6,4]); ctx.lineWidth=1.5;
+  ctx.fillRect(x,y,w,h); ctx.strokeRect(x+.5,y+.5,w,h);
+  ctx.restore();
+}
+function drawEraseCursor(){
+  if(ui.tool!=='erase' || !mouse.inside) return;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(mouse.x, mouse.y, ui.eraseR, 0, Math.PI*2);
+  ctx.strokeStyle='rgba(242,84,91,.8)'; ctx.setLineDash([4,4]); ctx.lineWidth=1.5/cam.z;
+  ctx.stroke(); ctx.restore();
+}
+function drawGlueCursor(){
+  if(ui.tool!=='glue' || !mouse.inside) return;
+  const sup = ui.glueSuper;                     // スーパー糊のときは水色の筆
+  ctx.save();
+  ctx.beginPath(); ctx.arc(mouse.x, mouse.y, ui.glueR, 0, Math.PI*2);
+  ctx.fillStyle   = sup ? 'rgba(140,240,255,.12)' : 'rgba(255,210,63,.10)';
+  ctx.fill();
+  ctx.strokeStyle = sup ? 'rgba(140,240,255,.9)'  : 'rgba(255,210,63,.85)';
+  ctx.setLineDash(sup ? [] : [4,4]); ctx.lineWidth=1.5/cam.z;
+  ctx.stroke(); ctx.restore();
+}
+function drawFireCursor(){
+  if((ui.tool!=='fire' && ui.tool!=='blue') || !mouse.inside) return;
+  ctx.save(); drawFlame(mouse.x, mouse.y+7, 11, 0, ui.tool==='blue'); ctx.restore();
+}
+function drawGrabLine(){
+  if(!grab.body) return;
+  const p = grab.body.toWorld(grab.local);
+  ctx.save();
+  ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(mouse.x,mouse.y);
+  ctx.strokeStyle='rgba(94,203,143,.75)'; ctx.lineWidth=2; ctx.stroke();
+  ctx.beginPath(); ctx.arc(p.x,p.y,4,0,Math.PI*2);
+  ctx.fillStyle='#5ecb8f'; ctx.fill();
+  ctx.restore();
+}
+function render(){
+  ctx.save();
+  ctx.scale(cam.z, cam.z);              // カメラ（拡大率と位置）
+  ctx.translate(-cam.x, -cam.y);
+  drawGrid();
+  drawJoints();
+  drawSand();                                     // 砂粒はまとめて塗る（軽くするため）
+  for(const b of world.bodies) if(!b.sand || b.fire) drawBody(b);
+  drawGlueLinks();
+  drawSuperGlue();
+  drawFires();
+  drawBullets();
+  drawFlashes();
+  drawWallPreview();
+  drawGhost();
+  drawEraseCursor();
+  drawFireCursor();
+  drawGlueCursor();
+  drawGrabLine();
+  ctx.restore();
+}
+
+/* -------------------------- 保存と読み込み -------------------------------
+   今の状態をそのまま JSON にする。位置・速度・固定状態はもちろん、切られた
+   形、壊れかけの関節、人のポーズ、爆弾の残り時間まで含めて復元できる。
+   世界まるごとにも、オブジェクト 1 個（部品）だけにも使える。
+   -------------------------------------------------------------------------- */
+const SAVE_VERSION = 1;
+const round2 = v => Math.round(v*100)/100;
+
+function snapshot(bodies){
+  const list = bodies.filter(b=>!borders.includes(b) && !b.dead);
+  const bi = new Map(list.map((b,i)=>[b,i]));
+  const joints = world.joints.filter(j=>bi.has(j.a) && bi.has(j.b));
+  const ji = new Map(joints.map((j,i)=>[j,i]));
+  const has = b => bi.has(b);
+  return {
+    v: SAVE_VERSION,
+    bodies: list.map(b=>({
+      k:b.kind, x:round2(b.pos.x), y:round2(b.pos.y), a:round2(b.angle),
+      vx:round2(b.vel.x), vy:round2(b.vel.y), w:round2(b.angVel),
+      r:b.radius, vs:b.verts ? b.verts.map(v=>[round2(v.x), round2(v.y)]) : null,
+      c:b.color, d:b.density, rs:b.rest, fr:b.fric, g:b.group,
+      st:b.isStatic?1:0, fz:b.frozen?1:0, al:b.angLock?1:0,
+      fp:(b.flip.x<0 || b.flip.y<0) ? [b.flip.x, b.flip.y] : 0,
+      bomb : b.bomb  ? [round2(b.bomb.at-world.time), round2(b.bomb.armAt-world.time)] : 0,
+      sword: b.sword ? [b.sword.x0, b.sword.tip] : 0,
+      gun  : b.gun   ? [b.gun.muzzle] : 0,
+      stick: b.stick ? [b.stick.cx, b.stick.hw, b.stick.hh] : 0,
+      glue : b.glue  ? 1 : 0,
+      fu   : b.fuel  || 0,
+      cr   : b.crate || 0,
+      sd   : b.sand  ? 1 : 0,
+      bo   : b.bouncy ? 1 : 0,
+      fi   : b.fire  ? [round2(b.fire.t), b.fire.blue?1:0] : 0,
+    })),
+    joints: joints.map(j=>({
+      a:bi.get(j.a), b:bi.get(j.b),
+      la:[round2(j.localA.x), round2(j.localA.y)],
+      lb:[round2(j.localB.x), round2(j.localB.y)],
+      ref:round2(j.refAngle), pr:j.poseRef ?? null,
+      k:j.angK, s:j.angS, bf:j.breakForce===Infinity ? null : j.breakForce, tag:j.tag,
+    })),
+    people: world.people.filter(p=>has(p.hip)).map(p=>({
+      g:p.group, hip:bi.get(p.hip), torso:bi.get(p.torso), head:bi.get(p.head),
+      parts:p.parts.filter(has).map(b=>bi.get(b)),
+      core :p.core .filter(has).map(b=>bi.get(b)),
+      feet :p.feet .filter(has).map(b=>bi.get(b)),
+      hands:p.hands.filter(h=>has(h.body)).map(h=>[bi.get(h.body), h.local.x, h.local.y]),
+      pj   :p.poseJoints.filter(e=>ji.has(e.j))
+                        .map(e=>[e.key, e.side, ji.get(e.j), e.base.angK, e.base.angS]),
+      pose:p.pose, bal:p.balance, stand:p.standing?1:0, broken:p.broken?1:0,
+    })),
+    vehicles: world.vehicles.filter(v=>has(v.chassis)).map(v=>({
+      c:bi.get(v.chassis), w:v.wheels.filter(has).map(b=>bi.get(b)),
+      mo:v.maxOmega, tq:v.torque,
+    })),
+  };
+}
+
+// data から作り直す。dx,dy だけずらして置ける（部品の配置に使う）
+function restore(data, dx=0, dy=0){
+  if(!data || !data.bodies) return [];
+  const gmap = new Map();                       // group は必ず振り直す
+  const newGroup = g => g ? (gmap.get(g) ?? (gmap.set(g, world.groupSeq++), gmap.get(g))) : 0;
+  const made = data.bodies.map(s=>{
+    const b = addBody(new Body({
+      kind:s.k, x:s.x+dx, y:s.y+dy, angle:s.a, vx:s.vx, vy:s.vy, angVel:s.w,
+      radius:s.r, verts:s.vs ? s.vs.map(v=>({x:v[0], y:v[1]})) : null,
+      color:s.c, density:s.d, rest:s.rs, fric:s.fr,
+      group:newGroup(s.g), isStatic:!!s.st,
+      flip:s.fp ? {x:s.fp[0], y:s.fp[1]} : null,
+    }));
+    if(s.fz) b.frozen = true;
+    if(s.al) b.setAngLock(true);
+    if(s.bomb){ b.bomb = {at:world.time+s.bomb[0], armAt:world.time+s.bomb[1]};
+                world.bombs.push(b); }
+    if(s.sword){ b.sword = {x0:s.sword[0], tip:s.sword[1]}; world.swords.push(b); }
+    if(s.gun)  { b.gun   = {muzzle:s.gun[0]}; }
+    if(s.stick){ b.stick = {joint:null, cool:0, cx:s.stick[0], hw:s.stick[1], hh:s.stick[2]};
+                 world.sticks.push(b); }
+    if(s.glue) { b.glue  = {on:new Set(), cool:0}; world.glues.push(b); }
+    if(s.fu)   { b.fuel  = s.fu; }
+    if(s.cr)   { b.crate = s.cr; }
+    if(s.sd)   { b.sand  = true; world.sand.push(b); }
+    if(s.bo)   { b.bouncy = true; }
+    if(s.fi){                                  // 燃えている途中も保存できる
+      const f = Array.isArray(s.fi) ? s.fi : [s.fi, 0];       // 古い保存は数値だけ
+      b.fire = {t:f[0], blue:!!f[1]};
+      world.fires.push(b);
+    }
+    return b;
+  });
+  const joints = (data.joints||[]).map(s=>{
+    const j = new Joint(made[s.a], made[s.b], null, {
+      localA:{x:s.la[0], y:s.la[1]}, localB:{x:s.lb[0], y:s.lb[1]},
+      angK:s.k, angS:s.s, breakForce:s.bf ?? Infinity, tag:s.tag,
+    });
+    j.refAngle = s.ref;
+    if(s.pr !== null && s.pr !== undefined) j.poseRef = s.pr;
+    world.joints.push(j);
+    return j;
+  });
+  // 人（バランス制御とポーズの情報を組み立て直す）
+  for(const s of (data.people||[])){
+    const rec = {
+      group: made[s.hip].group,
+      hip:made[s.hip], torso:made[s.torso], head:made[s.head],
+      parts:s.parts.map(i=>made[i]), core:s.core.map(i=>made[i]),
+      feet:s.feet.map(i=>made[i]),
+      hands:s.hands.map(h=>({body:made[h[0]], local:{x:h[1], y:h[2]}})),
+      poseJoints:s.pj.map(e=>({key:e[0], side:e[1], j:joints[e[2]],
+                               base:{angK:e[3], angS:e[4]}})),
+      pose:s.pose, balance:s.bal, standing:!!s.stand, broken:!!s.broken,
+    };
+    world.people.push(rec);
+    if(rec.head) rec.head.isHead = true;
+    const snap = ()=>{ rec.broken=true; rec.standing=false; };
+    for(const e of rec.poseJoints) if(e.j.tag==='arm' || e.j.tag==='leg') e.j.onBreak = snap;
+  }
+  // 乗り物
+  for(const s of (data.vehicles||[])){
+    const veh = {chassis:made[s.c], wheels:s.w.map(i=>made[i]),
+                 maxOmega:s.mo, torque:s.tq};
+    world.vehicles.push(veh);
+    for(const j of joints){
+      if(j.tag!=='wheel') continue;
+      const wh = veh.wheels.find(w=>w===j.a || w===j.b);
+      if(wh && (j.a===veh.chassis || j.b===veh.chassis))
+        j.onBreak = ()=>{ const i=veh.wheels.indexOf(wh); if(i>=0) veh.wheels.splice(i,1); };
+    }
+  }
+  // 貼り付いている糊（くっついた相手と、剥がれたときの後始末を繋ぎ直す）
+  for(const j of joints){
+    if(j.tag !== 'glue' || !j.a.glue) continue;
+    const g = j.a, o = j.b;
+    g.glue.on.add(o);
+    j.onBreak = ()=>{ g.glue.on.delete(o); g.glue.cool = world.time + GLUE.cool; };
+  }
+  // 握っている棒・剣・銃
+  for(const j of joints){
+    if(j.tag !== 'grip') continue;
+    const s = j.b.stick ? j.b : j.a.stick ? j.a : null;
+    if(s){ s.stick.joint = j;
+           j.onBreak = ()=>{ s.stick.joint=null; s.group=0; s.stick.cool=0.7; }; }
+  }
+  return made;
+}
+
+/* ---- 保存先（ブラウザ内 / ファイル） ---- */
+const STORE = {world:'sandbox2d.world', parts:'sandbox2d.parts'};
+function lsGet(key, fallback){
+  try{ const s = localStorage.getItem(key); return s ? JSON.parse(s) : fallback; }
+  catch(e){ return fallback; }
+}
+function lsSet(key, value){
+  try{ localStorage.setItem(key, JSON.stringify(value)); return true; }
+  catch(e){ return false; }                    // 容量オーバーやプライベートモード
+}
+const worldData = ()=> snapshot(world.bodies);
+
+function saveWorld(){
+  const okSave = lsSet(STORE.world, worldData());
+  toast(okSave ? '保存しました' : '保存できませんでした');
+}
+function loadWorld(){
+  const data = lsGet(STORE.world, null);
+  if(!data){ toast('保存された世界がありません'); return; }
+  clearAll(true);
+  restore(data);
+  toast('読み込みました');
+}
+function exportWorld(){
+  const blob = new Blob([JSON.stringify(worldData())], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'sandbox-' + new Date().toISOString().slice(0,19).replace(/[:T]/g,'') + '.json';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+}
+function importWorld(file){
+  const fr = new FileReader();
+  fr.onload = ()=>{
+    try{
+      const data = JSON.parse(fr.result);
+      clearAll(true); restore(data); toast('取り込みました');
+    }catch(e){ toast('読めないファイルです'); }
+  };
+  fr.readAsText(file);
+}
+
+/* ---- 部品（オブジェクト 1 個）の保存 ---- */
+function saveParts(list){ lsSet(STORE.parts, list); }
+function loadParts(){ const p = lsGet(STORE.parts, []); return Array.isArray(p) ? p : []; }
+function savePart(bodies, name){
+  const data = snapshot(bodies);
+  if(!data.bodies.length) return;
+  // 置くときの基準点＝かたまりの中心
+  let cx=0, cy=0;
+  for(const b of data.bodies){ cx += b.x; cy += b.y; }
+  data.cx = cx/data.bodies.length; data.cy = cy/data.bodies.length;
+  const parts = loadParts();
+  parts.push({name: name || ('部品'+(parts.length+1)), data});
+  saveParts(parts);
+  buildPartButtons();
+  toast('部品として保存しました');
+}
+function placePart(i, x, y){
+  const p = loadParts()[i];
+  if(!p) return [];
+  return restore(p.data, x - p.data.cx, y - p.data.cy);
+}
+
+/* ---------------------------- プリセット -------------------------------- */
+function clearAll(keepBorders=true){
+  for(const b of world.bodies) if(!borders.includes(b)) b.dead=true;
+  world.bodies = keepBorders ? world.bodies.filter(b=>borders.includes(b)) : [];
+  world.joints.length = 0;
+  world.vehicles.length = 0;
+  world.people.length = 0;
+  world.sticks.length = 0;
+  world.glues.length = 0;
+  world.sand.length = 0;
+  world.fires.length = 0;
+  world.bombs.length = 0;
+  world.swords.length = 0;
+  world.bullets.length = 0;
+  world.flashes.length = 0;
+  if(!keepBorders) buildBorders();
+  grab.body=null;
+  closeMenu();
+}
+const groundY = ()=> arena.h-26;
+
+function presetTower(){
+  const s=Math.max(ui.size,22), x=viewCX(), n=12;
+  for(let i=0;i<n;i++){
+    addBody(makeShape(i%3===2?'plank':'box', x, groundY()-s/2-i*(s+1),
+      i%3===2 ? s : s, {color:PALETTE[i%PALETTE.length]}));
+  }
+}
+function presetPyramid(){
+  const s=Math.max(ui.size,20), rows=8, cx=viewCX();
+  for(let r=0;r<rows;r++){
+    const cnt=rows-r;
+    for(let i=0;i<cnt;i++){
+      const x = cx + (i-(cnt-1)/2)*(s+2);
+      const y = groundY()-s/2-r*(s+1);
+      addBody(makeShape('box', x, y, s, {color:PALETTE[(r+i)%PALETTE.length]}));
+    }
+  }
+}
+function presetDomino(){
+  const s=Math.max(ui.size,20), n=Math.min(22, Math.floor((viewW()-160)/(s*0.9)));
+  const y=groundY(), x0=cam.x+90;
+  for(let i=0;i<n;i++){
+    const b = makeShape('plank', x0+i*s*0.9, y-s*1.6, s, {angle:Math.PI/2, color:PALETTE[i%PALETTE.length]});
+    addBody(b);
+  }
+}
+function presetRain(){
+  for(let i=0;i<70;i++){
+    const size = 10+Math.random()*ui.size;
+    // 天井から下に湧かせる（天井の上に湧くと出られなくなるため）
+    const y = Math.max(cam.y-60-Math.random()*600, CEIL+size+8);
+    addBody(makeShape(Math.random()<0.75?'ball':'hex',
+      cam.x+60+Math.random()*(viewW()-120), y, size,
+      {vx:(Math.random()-0.5)*120}));
+  }
+}
+function presetCrowd(){
+  const n=6;
+  for(let i=0;i<n;i++){
+    makePerson(viewCX() + (i-(n-1)/2)*70, groundY()-62);   // 足を床に置く高さ
+  }
+}
+function presetTraffic(){
+  const x0 = cam.x+120;
+  for(let i=0;i<4;i++) makeCar(x0 + i*130, groundY()-40);
+  for(let i=0;i<2;i++) makeScooter(x0+20 + i*180, groundY()-90);
+}
+const PRESETS = {tower:presetTower, pyramid:presetPyramid, domino:presetDomino,
+                 rain:presetRain, crowd:presetCrowd, traffic:presetTraffic};
+
+/* ------------------------------- UI 配線 -------------------------------- */
+const $ = s=>document.querySelector(s);
+function setGroup(container, attr, value){
+  container.querySelectorAll('button').forEach(btn=>{
+    btn.classList.toggle('on', btn.dataset[attr]===value);
+  });
+}
+// ツールに合わせてパネルの見え方とカーソルを揃える
+function syncToolUI(){
+  setGroup($('#tools'), 'tool', ui.tool);
+  $('#shapeGrp').style.opacity = ui.tool==='place' ? '1' : '.4';
+  $('#eraseGrp').style.display = ui.tool==='erase' ? '' : 'none';   // 消す範囲は「消す」の時だけ
+  $('#glueGrp') .style.display = ui.tool==='glue'  ? '' : 'none';
+  cv.style.cursor = ui.tool==='grab' ? 'grab' : 'crosshair';
+}
+$('#tools').addEventListener('click', e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  ui.tool=b.dataset.tool; syncToolUI();
+});
+// 消す範囲（スライダーと、よく使う大きさのボタン）
+function setEraseR(v){
+  ui.eraseR = clamp(Math.round(v), ERASE_R.min, ERASE_R.max);
+  $('#eraseR').value = ui.eraseR;
+  $('#eraseVal').textContent = ui.eraseR;
+  setGroup($('#eraseGrp'), 'erase', String(ui.eraseR));
+}
+$('#eraseR').addEventListener('input', e=>setEraseR(+e.target.value));
+// くっつける範囲
+function setGlueR(v){
+  ui.glueR = clamp(Math.round(v), GLUE_R.min, GLUE_R.max);
+  $('#glueR').value = ui.glueR;
+  $('#glueVal').textContent = ui.glueR;
+}
+$('#glueR').addEventListener('input', e=>setGlueR(+e.target.value));
+// 糊の種類（ふつう / スーパー）と、くっつき方（溶接 / ちょうつがい）
+$('#glueKind').addEventListener('click', e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  ui.glueSuper = b.dataset.kind === 'super';
+  setGroup($('#glueKind'), 'kind', b.dataset.kind);
+});
+$('#glueJoint').addEventListener('click', e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  ui.glueWeld = b.dataset.gj === 'weld';
+  setGroup($('#glueJoint'), 'gj', b.dataset.gj);
+});
+$('#eraseGrp').addEventListener('click', e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  setEraseR(+b.dataset.erase);
+});
+// 置くときの向き（左右・上下の反転トグル）
+$('#flips').addEventListener('click', e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  const key = b.dataset.flip==='x' ? 'flipX' : 'flipY';
+  ui[key] = !ui[key];
+  b.classList.toggle('on', ui[key]);
+});
+// 画面下に短く出るお知らせ
+function toast(msg){
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(()=>el.classList.remove('show'), 1700);
+}
+// 保存した部品のボタンを並べ直す
+function buildPartButtons(){
+  const parts = loadParts(), box = $('#parts');
+  box.textContent = '';
+  parts.forEach((p,i)=>{
+    const b = document.createElement('button');
+    b.textContent = p.name; b.dataset.part = String(i);
+    box.appendChild(b);
+  });
+  $('#partsGrp').style.display = parts.length ? '' : 'none';
+  setGroup(box, 'part', partIndex(ui.shape));
+}
+const isPart = v => typeof v === 'string' && v.startsWith('part:');
+const partIndex = v => isPart(v) ? v.slice(5) : 'none';   // どのボタンにも一致しない値
+
+// かたち選択は「基本」「人・乗り物」「保存した部品」の3列にまたがる
+function setShape(v){
+  ui.shape = v;
+  setGroup($('#shapes'), 'shape', v);
+  setGroup($('#shapes2'),'shape', v);
+  setGroup($('#parts'),  'part', partIndex(v));
+  if(ui.tool!=='place'){ ui.tool='place'; syncToolUI(); }
+}
+for(const id of ['#shapes','#shapes2']){
+  $(id).addEventListener('click', e=>{
+    const b=e.target.closest('button'); if(!b) return;
+    setShape(b.dataset.shape);
+  });
+}
+$('#presets').addEventListener('click', e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  PRESETS[b.dataset.preset]?.();
+});
+$('#parts').addEventListener('click', e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  setShape('part:'+b.dataset.part);
+});
+$('#bSave')  .addEventListener('click', saveWorld);
+$('#bLoad')  .addEventListener('click', loadWorld);
+$('#bExport').addEventListener('click', exportWorld);
+$('#bImport').addEventListener('click', ()=>$('#fileIn').click());
+$('#fileIn') .addEventListener('change', e=>{
+  const f = e.target.files && e.target.files[0];
+  if(f) importWorld(f);
+  e.target.value = '';
+});
+$('#bPartsClear').addEventListener('click', ()=>{
+  saveParts([]);
+  if(isPart(ui.shape)) setShape('box');
+  buildPartButtons();
+  toast('部品を消しました');
+});
+
+/* ------------------ ダブルタップで出るメニュー --------------------------- */
+// 中身は叩いた物によって変わる：人ならポーズ、どれでも固定とバラバラ
+const objMenu = {el:$('#poseMenu'), list:$('#poseList'), title:$('#poseTitle'),
+                 target:null, items:[]};
+function menuItems(b){
+  const items  = [];
+  const person = personOf(b);
+  if(person) POSES.forEach((po,i)=>items.push(
+    {label:po.name, on:person.pose===i, act:()=>applyPose(person, i)}));
+  const bodies = groupBodies(b);
+  const gun = bodies.find(x=>x.gun);            // 銃そのもの、または銃を持った人
+  if(gun) items.push({label:'🔫 撃つ', wide:true, keep:true, act:()=>fireGun(gun)});
+  items.push({label:'◀▶ 左右反転', keep:true, act:()=>mirrorBodies(bodies, -1, 1)});
+  items.push({label:'▲▼ 上下反転', keep:true, act:()=>mirrorBodies(bodies, 1, -1)});
+  const frozen = bodies.some(x=>x.frozen);
+  items.push({label: frozen ? '固定を解除' : '固定する', wide:true, on:frozen,
+              act:()=>setFrozen(bodies, !frozen)});
+  const locked = bodies.some(x=>x.angLock);
+  items.push({label: locked ? '向きの固定を解除' : '向きだけ固定', wide:true, on:locked,
+              act:()=>setAngLocked(bodies, !locked)});
+  const glued = bodies.filter(x=>x.glue && x.glue.on.size);
+  if(glued.length)
+    items.push({label:'🍯 糊を剥がす', wide:true, act:()=>unstickGlue(glued)});
+  if(isGlueTagged(bodies))                      // ツールで貼った接着（スーパー糊を含む）
+    items.push({label:'✂ 接着を剥がす', wide:true, act:()=>unglue(bodies)});
+  if(jointsOf(bodies).length)
+    items.push({label:'バラバラにする', wide:true, act:()=>detach(bodies)});
+  items.push({label:'💾 部品として保存', wide:true, act:()=>savePart(bodies)});
+  return items;
+}
+objMenu.list.addEventListener('click', e=>{
+  const el = e.target.closest('button'); if(!el) return;
+  const it = objMenu.items[+el.dataset.i];
+  if(it) it.act();
+  if(!it || !it.keep) closeMenu();              // 「撃つ」は続けて押せるよう開いたまま
+});
+function openMenu(b){
+  const items = menuItems(b);
+  objMenu.items  = items;
+  objMenu.target = b;
+  objMenu.title.textContent = personOf(b) ? '人' : 'オブジェクト';
+  objMenu.list.textContent = '';
+  items.forEach((it,i)=>{
+    const el = document.createElement('button');
+    el.textContent = it.label;
+    el.dataset.i = String(i);
+    if(it.on)   el.classList.add('on');
+    if(it.wide) el.classList.add('pm-wide');
+    objMenu.list.appendChild(el);
+  });
+  objMenu.el.classList.add('show');
+  updateMenuPos();
+}
+function closeMenu(){
+  objMenu.target = null;
+  objMenu.el.classList.remove('show');
+}
+// 叩いた物に付いて動く（画面の外へはみ出さないように収める）
+function updateMenuPos(){
+  const b = objMenu.target; if(!b) return;
+  if(b.dead || !world.bodies.includes(b)){ closeMenu(); return; }
+  const r  = cv.getBoundingClientRect(), el = objMenu.el;
+  const x  = r.left + (b.pos.x-cam.x)*cam.z + (b.bound+16)*cam.z;
+  const y  = r.top  + (b.pos.y-cam.y)*cam.z - el.offsetHeight/2;
+  el.style.left = clamp(x, 8, window.innerWidth  - el.offsetWidth  - 8)+'px';
+  el.style.top  = clamp(y, 8, window.innerHeight - el.offsetHeight - 8)+'px';
+}
+
+function setPaused(p){
+  ui.paused=p;
+  $('#bPause').textContent = p ? '▶ 再開' : '⏸ 停止';
+  $('#bPause').classList.toggle('on', p);
+  $('#paused').classList.toggle('show', p);
+}
+$('#bPause').addEventListener('click', ()=>setPaused(!ui.paused));
+$('#bStep').addEventListener('click', ()=>{ setPaused(true); ui.stepOnce=true; });
+$('#bClear').addEventListener('click', ()=>clearAll(true));
+$('#bReset').addEventListener('click', ()=>{
+  clearAll(true); setPaused(false);
+  presetPyramid(); presetCrowd();
+});
+$('#toggle').addEventListener('click', ()=>{
+  $('#panel').classList.remove('hidden'); $('#toggle').classList.remove('show');
+});
+// パネルを隠す／出す（キー操作をやめたので、見出しの ✕ と ☰ ボタンで行う）
+function togglePanel(){
+  const hidden = $('#panel').classList.toggle('hidden');
+  $('#toggle').classList.toggle('show', hidden);
+}
+$('#bHide').addEventListener('click', togglePanel);
+
+/* キーで出来るのは一時停止・全消去・銃の発射だけ（他はパネルのボタンから）。
+   ← → は乗り物を走らせるための操作なので残してある                        */
+window.addEventListener('keydown', e=>{
+  if(e.target.tagName==='INPUT') return;
+  if(e.repeat) return;                             // 押しっぱなしでは繰り返さない
+  if(e.key==='ArrowRight'){ e.preventDefault(); world.drive = 1; return; }
+  if(e.key==='ArrowLeft'){  e.preventDefault(); world.drive =-1; return; }
+  if(e.code==='Space'){ e.preventDefault(); setPaused(!ui.paused); }
+  else if(e.key.toLowerCase()==='c'){ clearAll(true); }
+  else if(e.key.toLowerCase()==='s'){ fireGrabbedGun(); }
+});
+window.addEventListener('keyup', e=>{
+  if(e.key==='ArrowRight' && world.drive>0) world.drive=0;
+  if(e.key==='ArrowLeft'  && world.drive<0) world.drive=0;
+});
+window.addEventListener('blur', ()=>{ world.drive=0; });
+
+// ブラウザは最初の操作があるまで音を鳴らせないので、そこで用意する
+window.addEventListener('pointerdown', initAudio, {once:true});
+window.addEventListener('keydown',     initAudio, {once:true});
+$('#bSound').addEventListener('click', ()=>{
+  audio.on = !audio.on;
+  $('#bSound').textContent = audio.on ? '🔊 音あり' : '🔇 音なし';
+  $('#bSound').classList.toggle('on', audio.on);
+  if(audio.on) initAudio();
+});
+
+/* ------------------------------ メインループ ---------------------------- */
+const DT = 1/60;
+let acc = 0, last = performance.now(), fpsT = last, frames = 0;
+
+// 途中で何かに失敗しても、次のコマは必ず動かす（画面が固まったままにしない）
+function frame(now){
+  try{ tick(now); }catch(e){ console.error(e); }
+  requestAnimationFrame(frame);
+}
+function tick(now){
+  const raw = (now-last)/1000; last = now;
+  acc += Math.min(raw, 0.1);
+
+  // ボタンを押している間はずっと消し続ける（動かさなくても消える）
+  if(mouse.down && !pan.active && mouse.inside){
+    if(ui.tool==='erase') eraseAt(mouse, ui.eraseR);
+    else if(mouse.button===2) eraseAt(mouse, 0);
+  }
+
+  if(ui.paused){
+    acc = 0;
+    if(ui.stepOnce){ step(DT); ui.stepOnce=false; }
+    else if(grab.body) dragStep(DT);      // 停止中でもつかんで動かせる
+  }else{
+    let guard = 0;
+    while(acc >= DT && guard < 4){ step(DT); acc -= DT; guard++; }
+    if(guard === 4) acc = 0;
+  }
+
+  render();
+  if(objMenu.target) updateMenuPos();
+
+  frames++;
+  if(now-fpsT > 500){
+    $('#hFps').textContent = Math.round(frames*1000/(now-fpsT));
+    $('#hCount').textContent = world.bodies.filter(b=>!borders.includes(b)).length;
+    $('#hZoom').textContent = Math.round(cam.z*100);
+    frames=0; fpsT=now;
+  }
+}
+
+window.addEventListener('resize', resize);
+resize();
+syncToolUI();
+setEraseR(ERASE_R.def);
+setGlueR(GLUE_R.def);
+buildPartButtons();
+// 初期シーン：ピラミッド／人と棒／テーブルと椅子／脆い壁／乗り物
+presetPyramid();
+makeTable(viewCX()-360, groundY()-25);
+makeChair(viewCX()-270, groundY()-20);
+makePerson(viewCX()+170, groundY()-62);
+makePerson(viewCX()+250, groundY()-62);
+makeStick(viewCX()+214, groundY()-62, {angle:0});    // ちょうど手の位置 → すぐ握る
+makeIronRod(viewCX()+294, groundY()-62, {angle:0});  // もう1人には鉄の棒
+makeScooter(viewCX()+370, groundY()-40);
+makeCar(viewCX()+455, groundY()-40);
+makeBrittleWall(viewCX()+575, 0);        // 脆い壁は常に地面から積む
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
